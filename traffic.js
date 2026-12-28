@@ -244,8 +244,8 @@ export function traffic(T,scene,road){
     });
     headlights.glow.color.copy(headlights.tint);
     headlights.pool.color.copy(headlights.tint);
-    a.habit={shift:.36*Math.random()-.18,phase:100*Math.random()};
-    a.accel=a.turn=a.brake=a.closing=0;a.far=null;
+    a.habit={shift:.36*Math.random()-.18,phase:100*Math.random(),nerve:1.9+.9*Math.random()};
+    a.accel=a.turn=a.brake=a.closing=0;a.braking=false;a.far=null;
     a.pose={y:0,pitch:0,roll:0,vy:0,vp:0,vr:0};
     if(tree.parent===shell)tree.removeFromParent();
     if(!tree.parent&&(always||Math.random()<1/60)){
@@ -256,6 +256,17 @@ export function traffic(T,scene,road){
   }
   // Nobody keeps a perfect line on a snowy road.
   const drift=(a,d)=>a.habit.shift+.13*Math.sin(d*.031+a.habit.phase)+.06*Math.sin(d*.083+a.habit.phase*2);
+
+  // The speed a careful driver holds here, already braking for the bend ahead.
+  function prudent(a){
+    let square=a.v*a.v;
+    for(let ahead=0;ahead<=60;ahead+=5){
+      const d=a.d+a.dir*ahead,slope=(road(d+3)-road(d-3))/6;
+      const bend=Math.abs(road(d+3)-2*road(d)+road(d-3))/9/(1+slope*slope)**1.5;
+      square=Math.min(square,a.habit.nerve/Math.max(bend,.001)+3.2*ahead);
+    }
+    return Math.sqrt(square);
+  }
 
   // The body follows the road, the bends and the pedals on soft springs.
   function lean(a,dt,corner){
@@ -273,7 +284,8 @@ export function traffic(T,scene,road){
     // Bodies roll about a point above the road, not about the road itself.
     shell.position.set(.35*Math.sin(p.roll),p.y,-.35*Math.sin(p.pitch));
     shell.rotation.set(p.pitch,0,p.roll);
-    a.brake+=((a.wait||a.accel<-.7?1:0)-a.brake)*-Math.expm1(-dt*16);
+    a.braking=a.accel<(a.braking?-.4:-.9);
+    a.brake+=((a.wait||a.braking?1:0)-a.brake)*-Math.expm1(-dt*16);
     tails.lamp.color.setRGB(.5+.5*a.brake,.012+.03*a.brake,.006+.012*a.brake);
     tails.glow.opacity=.2+.65*a.brake;
     tails.pool.opacity=.11+.26*a.brake;
@@ -343,7 +355,7 @@ export function traffic(T,scene,road){
   }
   function place(a,d){
     dress(a);
-    a.d=d;a.lane=2.8*a.dir+drift(a,d);a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=a.v;a.contact=false
+    a.d=d;a.lane=2.8*a.dir+drift(a,d);a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=prudent(a);a.contact=false
   }
   for(const a of fleet)place(a,a.start)
   // What the driver hears of each car: distance, side, approach, pace, size.
@@ -376,7 +388,7 @@ export function traffic(T,scene,road){
       let limit=ahead>0?Math.max(0,(ahead-7)*.8):a.v
       if(a.dir>0 && a.d<s.d && Math.abs(offset-a.lane)<clearance+.5)
         limit=Math.min(limit,Math.max(0,(s.d-a.d-7)*.8))
-      a.speed=a.wait?0:Math.min(a.v,a.speed+dt*2.6,limit)
+      a.speed=a.wait?0:Math.min(prudent(a),a.speed+dt*1.9,limit)
       const gap0=a.d-s.d
       // A stopped car can pass a stationary obstacle on the inner side.
       const blocked=gap0*a.dir<=0 && !a.wait && a.contact && Math.abs(gap0)<depth+1 && Math.abs(offset-a.lane)<clearance+.25

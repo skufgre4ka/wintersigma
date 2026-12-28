@@ -1,6 +1,7 @@
 import {startMenu} from './start.js'
-import {gearbox} from './gearbox.js?v=2'
-import {mobile} from './mobile.js?v=2'
+import {gearbox} from './gearbox.js?v=3'
+import {gamepad,press,turnWheel} from './controls.js'
+import {mobile} from './mobile.js?v=3'
 import {sound} from './sound.js?v=6'
 import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
@@ -16,7 +17,7 @@ import {wind} from './wind.js?v=3'
 import {track,serviceLocation} from './track.js?v=4'
 import {forest} from './forest.js?v=4'
 import {lighting} from './light.js?v=8'
-import {traffic} from './traffic.js?v=7'
+import {traffic} from './traffic.js?v=8'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
@@ -160,15 +161,19 @@ beamButton.onclick=()=>{
 $('cam').after(beamButton)
 onkeydown=e=>{if(e.target.tagName==='INPUT')return
 if(e.code==='Space'){e.preventDefault();e.target.blur?.()}
+if(e.metaKey||e.ctrlKey)return
 keys[e.code]=1;if(e.repeat)return
 if(e.code==='Space')handTap=1
 if(e.code==='KeyC')third=!third
 if(e.code==='KeyL')beamButton.click()
 if(e.code==='KeyF'){if(e.shiftKey)toggleWipers();else wipe=true}
 if(e.code==='KeyR')reset(s.d)
+if(e.code==='KeyX')transmit.sequential(1)
+if(e.code==='KeyZ')transmit.sequential(-1)
 if(e.code==='KeyH')touch.toggleUI()
 if(/^Digit[123]$/.test(e.code)){mode.selectedIndex=+e.code.at(-1)-1;change()}}
-onkeyup=e=>keys[e.code]=0;onblur=()=>{keys={};handTap=0}
+// macOS sends no keyup for keys released while Command is down.
+onkeyup=e=>{if(e.key==='Meta')keys={};keys[e.code]=0};onblur=()=>{keys={};handTap=0}
 const touch=mobile()
 $('recover').onclick=()=>reset(s.d)
 const physics=[a,b,drift],transmit=gearbox()
@@ -190,16 +195,32 @@ function toggleWipers(){
 }
 $('autoWipe').onclick=toggleWipers
 
+let gasPedal=0,brakePedal=0
+const pad=gamepad({
+  1:()=>beamButton.click(),2:()=>{wipe=true},3:()=>{third=!third},
+  4:()=>transmit.sequential(-1),5:()=>transmit.sequential(1),
+  8:()=>{if(!launch.open)reset(s.d)},9:()=>$(launch.open?'go':'settings').click()
+})
 const launch=startMenu(touch,()=>{keys={};handTap=0;refueling=false},()=>third)
 function frame(now){
+const stick=pad()
 if(launch.paused()){last=now;requestAnimationFrame(frame);return}
 const dt=Math.min(.09,Math.max(.001,(now-last)/1000));last=now
 const w=sky(dt),snow=[0,.38,.72,1][w],grip=[1,.83,.57,.72][w]
 
 const input={gas:keys.KeyW||keys.ArrowUp||0,brake:keys.KeyS||keys.ArrowDown||0,hand:keys.Space||handTap,steer:(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0)}
 handTap=0
+if(stick){
+  if(stick.keys)input.steer=stick.keys
+  else if(stick.steer&&!input.steer){input.steer=stick.steer;input.analog=true}
+  input.hand=input.hand||stick.hand
+}
 touch.apply(input)
 if(launch.open)input.gas=input.brake=input.steer=input.hand=0
+gasPedal=press(gasPedal,input.gas,dt,5.5,10)
+brakePedal=press(brakePedal,input.brake,dt,7,14)
+input.gas=gasPedal;input.brake=brakePedal
+if(stick&&!launch.open){input.gas=Math.max(input.gas,stick.gas);input.brake=Math.max(input.brake,stick.brake)}
 transmit(s,input,dt,third)
 const station=serviceLocation(s.d),stationOffset=station?s.x-road(s.d):0
 if(s.fuel<=0)input.gas=0
@@ -208,7 +229,7 @@ const oldD=s.d,oldX=s.x
 let hit=false
 for(let t=dt;t>0;t-=1/120){
 let h=Math.min(t,1/120)
-steer+=(input.steer-steer)*h*12
+steer=turnWheel(steer,input.steer,s,h,mode.selectedIndex===2,input.analog)
 const previousSpeed=s.v
 const lateral=s.x-road(s.d)
 const access=station&&Math.abs(station.d-s.d)<32&&lateral*station.side>0
@@ -249,7 +270,7 @@ refuelButton.textContent=s.fuel>=41.99?'БАК ПОЛНЫЙ · 42 л':`УДЕР�
 blow(s,dt,w,$('air').selectedIndex)
 s.steer=steer;s.hand=input.hand
 updates[0](s);updates[1](s);updates[2](s,0,highBeam,updates[3].fleet);updates[4](s,dt,third,input.brake||input.hand)
-orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0))*1.28:0)-orbit)*(1-Math.exp(-dt*6))
+orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1-Math.exp(-dt*6))
 let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:0)
 const ride=s.ride
 const cameraMotion=third ? .32 : .28
