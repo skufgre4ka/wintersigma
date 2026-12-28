@@ -1,4 +1,4 @@
-import {rounded,winterSky,coachwork,wheels,fenders} from './car.js';
+import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=4';
 // Local +Z points toward the player. Batch bodywork and luminous trim separately.
 export function traffic(T,scene,road){
   const paint=new T.MeshPhongMaterial({vertexColors:true,shininess:62,specular:0x57524d,envMap:winterSky(T),reflectivity:.092,combine:T.MixOperation});
@@ -191,6 +191,35 @@ export function traffic(T,scene,road){
   }));
 
 
+  // One real light follows the nearest oncoming car and fades between cars.
+  const headlight=new T.SpotLight(0xffe4b8,0,48,.5,.8,1);
+  scene.add(headlight,headlight.target);
+  let lit=null,level=0;
+  function shine(s,dt){
+    let next=null;
+    for(const a of fleet){
+      const gap=a.d-s.d;
+      if(a.dir<0&&gap>-1.5&&gap<75&&(!next||a.d<next.d))next=a;
+    }
+    if(next===lit)level=Math.min(1,level+dt*1.6);
+    else{
+      level=Math.max(0,level-dt*4);
+      if(!level)lit=next;
+    }
+    const high=lit?.high??0;
+    if(lit){
+      const yaw=lit.g.rotation.y,sin=Math.sin(yaw),cos=Math.cos(yaw),{x,z}=lit.g.position;
+      const reach=17+16*high;
+      headlight.position.set(x+2.3*sin,.72,z+2.3*cos);
+      headlight.target.position.set(x+reach*sin,-.35,z+reach*cos);
+      // The painted pool of light gives way to the real one.
+      lit.g.userData.headlights.pool.opacity*=1-.75*level;
+    }
+    headlight.intensity=(34+14*high)*level;
+    headlight.userData.glow=.95*level;
+    s.oncoming=headlight;
+  }
+
   let prev=0;
   const clamp=T.MathUtils.clamp;
   const lights=fleet.map(()=>({headlight:true,across:0,ahead:0,strength:0}))
@@ -289,6 +318,7 @@ export function traffic(T,scene,road){
       a.g.rotation.y=(a.dir>0?Math.PI:0)+Math.atan((road(a.d-2)-road(a.d+2))*.25);
       illuminate(a,lights[fleet.indexOf(a)],s,gap,dt)
     }
+    shine(s,dt);
     return hit;
   };
   update.fleet = fleet

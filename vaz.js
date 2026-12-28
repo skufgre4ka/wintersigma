@@ -31,7 +31,7 @@ function installLamps(T,model){
 }
 
 // The vehicle model is rendered by car.js only in the exterior camera.
-export function loadVaz(T,car){
+export function loadVaz(T,car,hood,prepare){
   let steerWheels, lamps, wheel, rest
   const axis=new T.Vector3(0,-.449,.894).normalize()
   const rotation=new T.Quaternion()
@@ -40,6 +40,7 @@ export function loadVaz(T,car){
     model.scale.setScalar(scale)
     model.rotation.y=Math.PI
     model.position.z=.219*scale
+    hood.attach(model)
     car.replace(model)
     wheel=model.getObjectByName('Object_264').parent
     wheel.attach(model.getObjectByName('Object_312'))
@@ -49,6 +50,7 @@ export function loadVaz(T,car){
     model.traverse(obj=>{
       if(obj.isMesh && obj.material.name==='glass1')obj.material.depthWrite=false
     })
+    prepare(model).catch(err=>console.error('VAZ-2105',err))
   },undefined,err=>console.error('VAZ-2105',err))
   return {update(s,dt,braking,highBeam){
     if(!steerWheels)return

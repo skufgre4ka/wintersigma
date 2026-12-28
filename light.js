@@ -1,11 +1,17 @@
-import {serviceSide} from './track.js?v=3'
+import {serviceSide} from './track.js?v=4'
 // Winter sodium lamps and switchable headlights. All light slots are recycled.
 export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
   const moon=new T.DirectionalLight(0xbec9eb,.105);
   moon.position.set(-15,18,8);
-  const beams=new T.SpotLight(0xfff0de,39,58,.51,.73,1);
-  scene.add(sky,moon,beams,beams.target);
+  scene.add(sky,moon);
+  // Left and right headlight. The right one reaches further along the verge.
+  const beams=[-1,1].map(side=>{
+    const beam=new T.SpotLight(0xfff0de,19.5,58,.47,.73,1);
+    beam.userData.side=side;
+    scene.add(beam,beam.target);
+    return beam;
+  });
 
   // The lens halo has a tight core and an extended tail in blowing snow.
   const c=document.createElement('canvas');
@@ -57,6 +63,8 @@ export function lighting(T,scene,road) {
     m.visible=false;scene.add(m);return m
   })
   const point=new T.Vector3(),shade=new T.Color()
+  // Between the two headlights, and the point they aim at.
+  const nose=new T.Vector3(),aimed=new T.Vector3()
   function project(i,x,z,yaw,w,b,h,ground){
     const m=shadows[i]
     let sx=0,sz=0,total=0
@@ -68,8 +76,8 @@ export function lighting(T,scene,road) {
     }
     // Headlights also cast a moving shadow behind forecourt posts and pumps.
     if(i<0 || (i>=5 && i<=8)){
-      const x0=x-beams.position.x,z0=z-beams.position.z
-      const ax=beams.target.position.x-beams.position.x,az=beams.target.position.z-beams.position.z
+      const x0=x-nose.x,z0=z-nose.z
+      const ax=aimed.x-nose.x,az=aimed.z-nose.z
       const length=Math.hypot(ax,az)||1
       const ahead=(x0*ax+z0*az)/length
       const side=Math.abs(x0*az-z0*ax)/length
@@ -97,14 +105,22 @@ export function lighting(T,scene,road) {
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
     const height=.67+(s.ride?.height??0);
     const aim=highBeam?65:17;
-    beams.position.set(s.x+2.05*dx,height,-s.d+2.05*dz);
-    beams.target.position.set(s.x+aim*dx,highBeam?.32:-.58,-s.d+aim*dz);
+    for(const beam of beams){
+      const {side}=beam.userData,near=.56*side,far=highBeam?1.1*side:side<0?-1.5:2.6;
+      beam.position.set(s.x+2.05*dx-near*dz,height,-s.d+2.05*dz+near*dx);
+      beam.target.position.set(s.x+aim*dx-far*dz,highBeam?.32:side<0?-.62:-.42,-s.d+aim*dz+far*dx);
+    }
+    nose.lerpVectors(beams[0].position,beams[1].position,.5)
+    aimed.lerpVectors(beams[0].target.position,beams[1].target.position,.5)
     if(highBeam!==lastBeam||weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
-      beams.distance=highBeam?130-20*haze:68-13*haze;
-      beams.intensity=highBeam?105:39;
-      beams.angle=highBeam?.34:.51;
-      beams.penumbra=highBeam?.55:.73;
+      for(const beam of beams){
+        beam.distance=highBeam?130-20*haze:68-13*haze;
+        beam.intensity=highBeam?52:20;
+        beam.angle=highBeam?.31:.47;
+        beam.penumbra=highBeam?.55:.73;
+        beam.userData.glow=highBeam?1:.68;
+      }
       lastBeam=highBeam;
     }
     const start=Math.floor((s.d+10)/spacing)-1;
@@ -209,6 +225,8 @@ export function lighting(T,scene,road) {
     }
     if(stop)project(9,stop.position.x,stop.position.z,stop.rotation.y,2.2,4.5,2,.15)
     s.cabinLight=cabinLight
+    s.beams=beams
+    s.lamps=lights
   };
 }
 

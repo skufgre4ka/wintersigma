@@ -6,20 +6,24 @@ import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
 import {shaders} from './shaders.js?v=6'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=11'
+import {mirrors} from './mirrors.js?v=13'
 import * as T from './three.js'
 import {step as a} from './arcade.js'
 import {step as b} from './rwd.js'
 import {step as drift} from './drift.js'
 import {score} from './score.js'
-import {wind} from './wind.js?v=2'
-import {track,serviceLocation} from './track.js?v=3'
-import {forest} from './forest.js?v=3'
-import {lighting} from './light.js?v=7'
-import {traffic} from './traffic.js?v=4'
-import {car} from './car.js?v=3'
-import {loadVaz} from './vaz.js?v=3'
-import {glass,drops,condensation} from './glass.js?v=18'
+import {wind} from './wind.js?v=3'
+import {track,serviceLocation} from './track.js?v=4'
+import {forest} from './forest.js?v=4'
+import {lighting} from './light.js?v=8'
+import {traffic} from './traffic.js?v=6'
+import {car} from './car.js?v=4'
+import {loadVaz} from './vaz.js?v=4'
+import {hood} from './hood.js?v=2'
+import {marks} from './marks.js?v=2'
+import {warm} from './warm.js'
+import {filmGrain} from './grain.js'
+import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
@@ -69,18 +73,19 @@ function suspension(s,dt,previousSpeed,direction){
   ride.roll+=ride.rollSpeed*dt
   toy(ride,dt)
 }
+// The driver's head follows only part of the movement of the car.
+// The cabin and the bonnet share this motion. Shifts are in window heights.
+function sway({height,pitch,roll}){
+  return {x:roll*.24,y:-(height*.55+pitch*.68),tilt:-roll*.72}
+}
 let swing=0,omega=0,depth=0,oldV=0
 function animateCabin(dt,input){
   pine.hidden=third
   cabin.hidden=third
   if(!third){
     toy.draw()
-    // The driver's head follows only part of the movement of the car.
-    const {height,pitch,roll}=s.ride
-    const horizontal=roll*innerHeight*.24
-    const vertical=-(height*.55+pitch*.68)*innerHeight
-    const tilt=-roll*.72
-    cabin.style.transform=`translate3d(${horizontal}px,${vertical}px,0) rotate(${tilt}rad) scale(1.075)`
+    const {x,y,tilt}=sway(s.ride)
+    cabin.style.transform=`translate3d(${x*innerHeight}px,${y*innerHeight}px,0) rotate(${tilt}rad) scale(1.075)`
   }
   const side=Math.min(1,s.v/17)*steer*.36+s.slip*.41+Math.sin(s.d*2)*.012*Math.min(s.v/7,1)
   depth+=(Math.max(-.13,Math.min(.1,(s.v-oldV)*.012/dt))-depth)*(1-Math.exp(-dt*6))
@@ -100,8 +105,10 @@ for(const id of ['fm','deck','dial']){
   cabin.append(control)
 }
 const reflect=mirrors(T,scene,renderer)
-const vaz=loadVaz(T,updates[4])
+const bonnet=hood(T,scene)
+const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
 const blow=wind(T,scene)
+const imprint=marks(T,scene,road)
 let handTap=0,orbit=0
 let s,keys={},third=false,wipe=false,last=performance.now(),steer=0
 function reset(d=0){s={resetTraffic:true,d,x:road(d)+2.5,v:0,yaw:heading(d),slip:0,fuel:42};steer=0}
@@ -121,9 +128,7 @@ function size(){
   $('snow').width=Math.round(w*view.width);$('snow').height=Math.round(h*view.height)
 }
 onresize=size;size()
-const grain=$('grain');grain.width=900;grain.height=500
-let g=grain.getContext('2d'),im=g.createImageData(900,500)
-for(let j=0;j<im.data.length;j+=4){im.data[j]=im.data[j+1]=im.data[j+2]=Math.random()*255;im.data[j+3]=255}g.putImageData(im,0,0)
+const grain=filmGrain($('grain'))
 function change(){s.yaw-=s.slip;s.slip=0;s.slipRate=0;mode.blur()}
 mode.onchange=change;weather.onchange=()=>{weather.blur();untilWeather=0}
 let automatic=1,untilWeather=0
@@ -251,14 +256,20 @@ camera.position.set(s.x,(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.hei
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
 const pitch=third?-.215+.065*Math.abs(Math.sin(orbit)):-.115
 camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
+bonnet.update(s,camera,sway(ride),view.top+view.height*.5-.5,!third,dt,snow)
+imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
 const look=$('look').selectedIndex
 ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);$('dash').hidden=third
 const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat)
+// The mirrors go first: they borrow a corner of the canvas that is drawn next.
+// Nothing moves in between, so the world matrices are still valid.
+scene.matrixWorldAutoUpdate=!reflect(s,dt)
 draw(look,third?null:drops,s.ride,condensation,view)
+scene.matrixWorldAutoUpdate=true
 if(!launch.open)updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1
-animateCabin(dt,input);reflect(s,dt)
+animateCabin(dt,input);grain(dt)
 wipe=false
 $('speed').textContent=Math.round(s.v*3.6);$('dist').textContent=Math.round(s.d)+' м'
 $('angle').textContent=Math.abs(s.slip)>.04?Math.round(Math.abs(s.slip)*57.296)+'°':''

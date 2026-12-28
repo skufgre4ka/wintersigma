@@ -22,6 +22,22 @@ export function stopSide(d){
   const k=Math.round((d-360)/1250),at=stopAt(k)
   return Math.abs(d-at)<10&&!serviceLocation(at)?(k%2?-1:1):0
 }
+
+// Height of the snow at an offset from the centre of the road: loose powder
+// on the shoulders, then the bank. Forecourts and bus stops are cleared.
+export function ground(d,x,service=serviceSide(d)||stopSide(d)){
+  const a=Math.abs(x)
+  if(a<=5.5)return !service&&a>3.65?.026*(a-3.65)/1.85*(1+.45*Math.sin(d*3+x*7)):0
+  if(Math.sign(x)===service)return 0
+  const t=d+Math.sign(x)*17;
+  const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
+  const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
+  const edge=Math.min(1,(a-5.5)/.83);
+  const flank=(a-crest)/(a<crest?.72:1.04);
+  const ridge=Math.exp(-flank*flank);
+  return edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
+}
+
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
   const shelter=new T.Group()
@@ -270,19 +286,12 @@ export function track(T,scene,road){
       const service=serviceSide(d)||stopSide(d)
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
-        let y=0,shade=1;
-        if(!service&&a>3.65&&a<=5.5){
-          const powder=(a-3.65)/1.85
-          y=.026*powder*(1+.45*Math.sin(d*3+x*7));shade+=powder*.14
-        }
+        const y=ground(d,x,service);
+        let shade=1;
+        if(!service&&a>3.65&&a<=5.5)shade+=(a-3.65)/1.85*.14
         if(a>5.5&&Math.sign(x)!==service){
           const t=d+Math.sign(x)*17;
-          const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
-          const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
           const edge=Math.min(1,(a-5.5)/.83);
-          const flank=(a-crest)/(a<crest?.72:1.04);
-          const ridge=Math.exp(-flank*flank);
-          y=edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
           shade=1-edge*(.025+.085*Math.sin(t*.72+x*2)+.05*Math.cos(t*2.5-x*4)+.27*Math.min(1,Math.max(0,(a-7)/3)));
         }
         position.setXYZ(p,center+x,y,-d);
