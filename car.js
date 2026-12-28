@@ -363,7 +363,12 @@ export function car(T, scene){
   let replacement
   function update(s,dt,visible,brake){
     if(!replacement)roll(s.v*dt*(s.gear===-1?-1:1),s.steer,!!s.hand);
-    root.visible=visible
+    // Out of the scene, its hundreds of parts cost nothing per frame.
+    if(root.visible!==visible||!visible===!!root.parent){
+      root.visible=visible
+      if(visible)scene.add(root)
+      else root.removeFromParent()
+    }
     spray.visible=visible;
     if(!visible){
       if(live){p.fill(-99);live=0;attr.needsUpdate=true}

@@ -9,6 +9,19 @@ export function serviceSide(d){
   return 0
 }
 
+// Height of the snowbank at an offset from the centre of the road.
+export function ground(d,x){
+  const a=Math.abs(x)
+  if(a<=5.5||Math.sign(x)===serviceSide(d))return 0
+  const t=d+Math.sign(x)*17;
+  const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
+  const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
+  const edge=Math.min(1,(a-5.5)/.83);
+  const flank=(a-crest)/(a<crest?.72:1.04);
+  const ridge=Math.exp(-flank*flank);
+  return edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
+}
+
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
   const signs=[]
@@ -175,15 +188,11 @@ export function track(T,scene,road){
       const service=serviceSide(d)
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
-        let y=0,shade=1;
+        const y=ground(d,x);
+        let shade=1;
         if(a>5.5&&Math.sign(x)!==service){
           const t=d+Math.sign(x)*17;
-          const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
-          const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
           const edge=Math.min(1,(a-5.5)/.83);
-          const flank=(a-crest)/(a<crest?.72:1.04);
-          const ridge=Math.exp(-flank*flank);
-          y=edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
           shade=1-edge*(.025+.085*Math.sin(t*.72+x*2)+.05*Math.cos(t*2.5-x*4)+.27*Math.min(1,Math.max(0,(a-7)/3)));
         }
         position.setXYZ(p,center+x,y,-d);

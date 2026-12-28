@@ -6,12 +6,33 @@ export function mirrors(T,scene,renderer){
   layer.id='mirrors';layer.width=1200;layer.height=600;dash.after(layer);
   const ctx=layer.getContext('2d'),buf=document.createElement('canvas');
   const w=224,h=84;buf.width=w;buf.height=h;
-  const src=buf.getContext('2d'),img=src.createImageData(w,h),bytes=new Uint8Array(img.data.buffer);
+  const src=buf.getContext('2d');
   const cam=new T.PerspectiveCamera(36,w/h,.18,60);
   const target=new T.WebGLRenderTarget(w,h,{colorSpace:T.SRGBColorSpace});
+  // The picture leaves the GPU's memory only as a canvas copy. Reading its
+  // pixels back would make the page wait for the GPU. It is stored bottom-up.
+  const copy=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1),viewport=new T.Vector4();
+  const triangle=new T.Mesh(new T.BufferGeometry(),new T.ShaderMaterial({
+    uniforms:{picture:{value:target.texture}},depthTest:false,depthWrite:false,toneMapped:false,
+    vertexShader:`
+    varying vec2 coord;
+    void main(){
+      coord=vec2(position.x*.5+.5,.5-position.y*.5);
+      gl_Position=vec4(position.xy,0.,1.);
+    }`,
+    fragmentShader:`
+    varying vec2 coord;
+    uniform sampler2D picture;
+    void main(){
+      gl_FragColor=vec4(texture2D(picture,coord).rgb,1.);
+      #include <colorspace_fragment>
+    }`
+  }));
+  triangle.geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0],3));
+  triangle.frustumCulled=false;copy.add(triangle);
   function reflect(path,sx,sy,sw,sh,x,y,width,height){
     ctx.save();ctx.clip(new Path2D(path));
-    // readPixels is bottom-up. Reverse both axes for a physical reflection.
+    // The buffer is bottom-up. Reverse both axes for a physical reflection.
     ctx.translate(x+width,y+height);ctx.scale(-1,-1);
     ctx.drawImage(buf,sx*w/384,sy*h/144,sw*w/384,sh*h/144,0,0,width,height);
     const tint=ctx.createLinearGradient(0,0,0,height);
@@ -19,19 +40,19 @@ export function mirrors(T,scene,renderer){
     ctx.fillStyle=tint;ctx.fillRect(0,0,width,height);ctx.restore();
   }
   function draw(){
-    src.putImageData(img,0,0);
     ctx.clearRect(0,0,layer.width,layer.height);
     reflect('M786 128 Q787 96 800 96 L1000 92 Q1013 92 1014 126 Q1015 139 1004 140 L797 144 Q785 144 786 128Z',48,42,288,68,784,91,232,54);
     reflect(outer,202,10,180,111,80,298,124,78);
     mirrorIce(ctx,outer);
   }
-  let elapsed=.1,busy=false;
+  let elapsed=.1;
+  // Returns true when the scene was rendered for the mirrors in this frame.
   return (s,dt)=>{
     layer.hidden=dash.hidden;
-    if(layer.hidden){elapsed=.1;return}
+    if(layer.hidden){elapsed=.1;return false}
     elapsed+=dt;
     const interval=1/24;
-    if(elapsed<interval||busy)return;
+    if(elapsed<interval)return false;
     elapsed%=interval;
     const rear=2.36;
     cam.position.set(s.x-rear*Math.sin(s.yaw),1.32+s.ride.height,-s.d+rear*Math.cos(s.yaw));
@@ -40,10 +61,13 @@ export function mirrors(T,scene,renderer){
     try{
       renderer.setRenderTarget(target);renderer.render(scene,cam);
     }finally{renderer.setRenderTarget(prev);}
-    busy=true;
-    renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes)
-      .then(draw).catch(()=>{elapsed=-1}).finally(()=>{busy=false});
-    const gl=renderer.getContext();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+    renderer.getViewport(viewport);
+    renderer.setViewport(0,0,w,h);
+    renderer.render(copy,flat);
+    renderer.setViewport(viewport);
+    const canvas=renderer.domElement;
+    src.drawImage(canvas,0,canvas.height-h,w,h,0,0,w,h);
+    draw();
+    return true;
   };
 }

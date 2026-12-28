@@ -182,13 +182,40 @@ export function traffic(T,scene,road){
       if(pos.length)g.add(new T.Mesh(result,j?light:fenders(T,paint,axle,radius)));
     });
     const shade=new T.Mesh(poolGeo,new T.MeshBasicMaterial({map:tex,color:0x08090a,transparent:true,opacity:.91,depthWrite:false}));shade.position.y=.045;shade.scale.set(.74,.58,1);g.add(shade);
-    const beam=new T.Mesh(poolGeo,pool);beam.position.set(0,.036,6.6);g.add(beam);
+    const beam=new T.Mesh(poolGeo,pool.clone());g.userData.pool=beam.material;beam.position.set(0,.036,6.6);g.add(beam);
     scene.add(g);return g;
   }
   const fleet=[0x963c2b,0x426576,0xaaa79a,0x375541].map((c,k)=>({
     g:build(k,c),v:[14,17,12,16][k],d:93+k*132,hit:false
   }));
   const queue=fleet.slice();
+
+  // One real light follows the nearest oncoming car and fades between cars.
+  const headlight=new T.SpotLight(0xffe4b8,0,48,.5,.8,1);
+  scene.add(headlight,headlight.target);
+  let lit=null,level=0;
+  function shine(s,dt){
+    let next=null;
+    for(const a of queue){
+      const gap=a.d-s.d;
+      if(gap>-1.5&&gap<75&&(!next||a.d<next.d))next=a;
+    }
+    if(next===lit)level=Math.min(1,level+dt*1.6);
+    else{
+      level=Math.max(0,level-dt*4);
+      if(lit)lit.g.userData.pool.opacity=.48*(1-.75*level);
+      if(!level)lit=next;
+    }
+    if(lit){
+      const sin=Math.sin(lit.g.rotation.y),cos=Math.cos(lit.g.rotation.y),{x,z}=lit.g.position;
+      headlight.position.set(x+2.3*sin,.72,z+2.3*cos);
+      headlight.target.position.set(x+17*sin,-.35,z+17*cos);
+      lit.g.userData.pool.opacity=.48*(1-.75*level);
+    }
+    headlight.intensity=34*level;
+    headlight.userData.glow=.95*level;
+    s.oncoming=headlight;
+  }
 
   let prev=0;
   const clamp=T.MathUtils.clamp;
@@ -249,6 +276,7 @@ export function traffic(T,scene,road){
       a.g.position.set(road(a.d)+a.lane,0,-a.d);
       a.g.rotation.y=Math.atan((road(a.d-2)-road(a.d+2))*.25);
     }
+    shine(s,dt);
     return hit;
   };
   update.fleet = fleet

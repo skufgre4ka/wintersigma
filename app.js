@@ -17,7 +17,10 @@ import {lighting} from './light.js'
 import {traffic} from './traffic.js'
 import {car} from './car.js'
 import {loadVaz} from './vaz.js'
+import {hood} from './hood.js'
 import {glass} from './glass.js'
+import {marks} from './marks.js'
+import {warm} from './warm.js'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
@@ -98,8 +101,10 @@ for(const id of ['fm','deck','dial']){
   cabin.append(control)
 }
 const reflect=mirrors(T,scene,renderer)
-const vaz=loadVaz(T,updates[4])
+const bonnet=hood(T,scene)
+const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
 const blow=wind(T,scene)
+const imprint=marks(T,scene,road)
 let handTap=0,orbit=0
 let s,keys={},third=false,wipe=false,last=performance.now(),steer=0
 function reset(d=0){s={d,x:road(d)+2.5,v:0,yaw:heading(d),slip:0};steer=0}
@@ -186,13 +191,20 @@ camera.position.set(s.x,(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.hei
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
 const pitch=third?-.215+.065*Math.abs(Math.sin(orbit)):-.115
 camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
+bonnet.update(s,dir,!third,dt,snow)
+imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
+$('dash').hidden=third
+// The mirrors go first: they borrow a corner of the canvas that is drawn next.
+// Nothing moves in between, so the world matrices are still valid.
+scene.matrixWorldAutoUpdate=!reflect(s,dt)
 draw($('look').selectedIndex)
-ctx.clearRect(0,0,innerWidth,innerHeight);$('dash').hidden=third
+scene.matrixWorldAutoUpdate=true
+ctx.clearRect(0,0,innerWidth,innerHeight)
 const phase=glass(third?null:ctx,innerWidth,innerHeight,dt,snow,s.v,wipe,s.wind,autoWipe)
 updateAudio(s,input,dt,third,phase,snow)
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1
-animateCabin(dt,input);reflect(s,dt)
+animateCabin(dt,input)
 wipe=false
 $('speed').textContent=Math.round(s.v*3.6);$('dist').textContent=Math.round(s.d)+' м'
 $('angle').textContent=Math.abs(s.slip)>.04?Math.round(Math.abs(s.slip)*57.296)+'°':''

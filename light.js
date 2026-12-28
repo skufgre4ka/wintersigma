@@ -3,8 +3,14 @@ export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
   const moon=new T.DirectionalLight(0xbec9eb,.105);
   moon.position.set(-15,18,8);
-  const beams=new T.SpotLight(0xfff0de,39,58,.51,.73,1);
-  scene.add(sky,moon,beams,beams.target);
+  scene.add(sky,moon);
+  // Left and right headlight. The right one reaches further along the verge.
+  const beams=[-1,1].map(side=>{
+    const beam=new T.SpotLight(0xfff0de,19.5,58,.47,.73,1);
+    beam.userData.side=side;
+    scene.add(beam,beam.target);
+    return beam;
+  });
 
   // The lens halo has a tight core and an extended tail in blowing snow.
   const c=document.createElement('canvas');
@@ -44,14 +50,20 @@ export function lighting(T,scene,road) {
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
     const height=.67+(s.ride?.height??0);
     const aim=highBeam?65:17;
-    beams.position.set(s.x+2.05*dx,height,-s.d+2.05*dz);
-    beams.target.position.set(s.x+aim*dx,highBeam?.32:-.58,-s.d+aim*dz);
+    for(const beam of beams){
+      const {side}=beam.userData,near=.56*side,far=highBeam?1.1*side:side<0?-1.5:2.6;
+      beam.position.set(s.x+2.05*dx-near*dz,height,-s.d+2.05*dz+near*dx);
+      beam.target.position.set(s.x+aim*dx-far*dz,highBeam?.32:side<0?-.62:-.42,-s.d+aim*dz+far*dx);
+    }
     if(highBeam!==lastBeam||weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
-      beams.distance=highBeam?130-20*haze:68-13*haze;
-      beams.intensity=highBeam?105:39;
-      beams.angle=highBeam?.34:.51;
-      beams.penumbra=highBeam?.55:.73;
+      for(const beam of beams){
+        beam.distance=highBeam?130-20*haze:68-13*haze;
+        beam.intensity=highBeam?52:20;
+        beam.angle=highBeam?.31:.47;
+        beam.penumbra=highBeam?.55:.73;
+        beam.userData.glow=highBeam?1:.68;
+      }
       lastBeam=highBeam;
     }
     const start=Math.floor((s.d+10)/spacing)-1;
@@ -97,6 +109,8 @@ export function lighting(T,scene,road) {
       cabinLight.b+=light.color.b*falloff
     }
     s.cabinLight=cabinLight
+    s.beams=beams
+    s.lamps=lights
   };
 }
 
