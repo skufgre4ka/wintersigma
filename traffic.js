@@ -3,6 +3,9 @@ import {winterCoat} from './coat.js';
 import {ribbons} from './marks.js?v=3';
 import {plume} from './plume.js';
 import {roofTree} from './fir.js';
+import {touch,strike,coast} from './crash.js';
+import {debris} from './debris.js';
+import {ground,serviceSide} from './track.js?v=4';
 // Bulbs differ from car to car: tired, ordinary and cold white ones.
 const bulbs=[[0xffc27a,.74],[0xffe2b4,1],[0xffe8c4,1],[0xdfe9ff,1.12]];
 // Local +Z points toward the player. Batch bodywork and luminous trim separately.
@@ -52,6 +55,7 @@ export function traffic(T,scene,road){
     const headlights=g.userData.headlights={lens:lensMat.clone(),dead:lensMat.clone(),glow:glow.clone(),pool:pool.clone(),tint:new T.Color(),power:1}
     headlights.dead.color.setScalar(.13);
     const tails=g.userData.tails={lamp:new T.MeshBasicMaterial({toneMapped:false}),glow:glow.clone(),pool:pool.clone()};
+    tails.blink=glow.clone();tails.blink.color.setHex(0xff8a18);tails.blink.opacity=0;tails.blinkers=[];
     tails.glow.color.setHex(0xff2412);tails.pool.color.setHex(0xff2010);tails.halos=[]
     const dark=0x141519,glass=0x22303a,trim=0x969da4,snow=0xd4dce4;
     const w=van?1.98:suv?1.835:wagon?1.79:1.705,h=van?1.15:suv?1.044:wagon?.954:.865,roof=van?2.13:suv?1.796:wagon?1.565:1.428;
@@ -61,7 +65,7 @@ export function traffic(T,scene,road){
     // The wheels stay on the road. The wheel wells lean with the body.
     shell.add(...g.children.filter(child=>child.isMesh));g.add(shell);
     const coat=winterCoat(fenders(T,paint,axle,radius),axle,h);
-    Object.assign(g.userData,{shell,coat:coat.look,lamps:[],track:w/2-radius*.276,axle});
+    Object.assign(g.userData,{shell,half:w/2+.02,coat:coat.look,lamps:[],track:w/2-radius*.276,axle});
     const groups=[[],[]];
     function part(geo,color,x,y,z,lit=false){
       geo.translate(x,y,z);
@@ -185,6 +189,10 @@ export function traffic(T,scene,road){
       tail.position.set(sign*.6,h-.19,-2.116);shell.add(tail);
       const ember=new T.Sprite(tails.glow);ember.position.set(sign*.6,h-.19,-2.2);shell.add(ember);
       tails.halos.push(ember);
+      for(const [side,along] of [[half-.07,2.19],[.8,-2.2]]){
+        const blink=new T.Sprite(tails.blink);blink.position.set(sign*side,h-.2,along);blink.scale.setScalar(.85);
+        blink.visible=false;shell.add(blink);tails.blinkers.push(blink);
+      }
       const x=sign*(half-.259),y=h-.222;
       const angle=sign*(wagon?.164:van?.032:.087);
       const surround=rounded(T,.435,.194,.095,.044);surround.rotateZ(angle);part(surround,dark,x,y,2.079);
@@ -217,18 +225,20 @@ export function traffic(T,scene,road){
     scene.add(g);return g;
   }
   const fleet=[0x963c2b,0x426576,0xaaa79a,0x375541].map((c,k)=>({
-    g:build(k,c),v:[14,17,12,16][k],dir:k%2?1:-1, start:[93,65,231,211][k], wait:0, speed:0
+    g:build(k,c),v:[14,17,12,16][k],dir:k%2?1:-1, start:[93,65,231,211][k], speed:0
   }));
 
 
   const trails=fleet.map(()=>ribbons(T,scene,road,{wheels:2,quads:330,step:.6,reach:190}));
-  const dust=plume(T,scene);
+  const dust=plume(T,scene),shards=debris(T,scene);
+  const weights=[1,1.1,1.6,1.35];
 
   // Every car that comes onto the road is a different one: its snow, salt,
   // bulbs and habits change. One in sixty carries a fir home on the roof.
   const tree=roofTree(T);
   // Add ?tree to the address to see it right away.
   const always=new URLSearchParams(location.search).has('tree');
+  let fallen=null;
   function dress(a){
     const {coat,cap,headlights,lamps,shell,roof,rack}=a.g.userData;
     a.snowed=.45+.55*Math.random();
@@ -244,12 +254,13 @@ export function traffic(T,scene,road){
     });
     headlights.glow.color.copy(headlights.tint);
     headlights.pool.color.copy(headlights.tint);
-    a.habit={shift:.36*Math.random()-.18,phase:100*Math.random(),nerve:1.9+.9*Math.random()};
-    a.accel=a.turn=a.brake=a.closing=0;a.braking=false;a.far=null;
+    a.habit={shift:.36*Math.random()-.18,phase:100*Math.random(),nerve:1.9+.9*Math.random(),reaction:.25+.4*Math.random()};
+    a.accel=a.turn=a.brake=a.closing=0;a.braking=a.fresh=false;a.far=null;
     a.pose={y:0,pitch:0,roll:0,vy:0,vp:0,vr:0};
-    if(tree.parent===shell)tree.removeFromParent();
+    if(tree.parent===shell){tree.removeFromParent();fallen=null}
     if(!tree.parent&&(always||Math.random()<1/60)){
-      tree.position.set(0,roof,rack+.12);
+      tree.position.set(0,roof,rack+.12);tree.rotation.set(0,0,0);
+      for(const rope of tree.userData.ropes)rope.visible=true;
       shell.add(tree);
     }
     cap.visible=tree.parent!==shell&&a.snowed>.73;
@@ -269,12 +280,12 @@ export function traffic(T,scene,road){
   }
 
   // The body follows the road, the bends and the pedals on soft springs.
-  function lean(a,dt,corner){
+  function lean(a,dt,pull){
     const {shell,tails}=a.g.userData,p=a.pose,soft=[1,1.05,1.5,1.25][fleet.indexOf(a)];
     const pace=Math.min(1,a.speed/12),k=a.d+a.habit.phase;
     const y=pace*(.008*Math.sin(k*.42)+.004*Math.sin(k*1.07));
     const pitch=-.03*soft*Math.tanh(a.accel/6)+pace*.005*Math.sin(k*.59);
-    const roll=-a.dir*.05*soft*Math.tanh(a.speed**2*corner/6)+pace*.006*soft*Math.sin(k*.37+1);
+    const roll=-.05*soft*Math.tanh(pull/6)+pace*.006*soft*Math.sin(k*.37+1);
     for(let t=dt;t>0;t-=1/60){
       const h=Math.min(t,1/60);
       p.vy+=(420*(y-p.y)-22*p.vy)*h;p.y+=p.vy*h;
@@ -285,7 +296,7 @@ export function traffic(T,scene,road){
     shell.position.set(.35*Math.sin(p.roll),p.y,-.35*Math.sin(p.pitch));
     shell.rotation.set(p.pitch,0,p.roll);
     a.braking=a.accel<(a.braking?-.4:-.9);
-    a.brake+=((a.wait||a.braking?1:0)-a.brake)*-Math.expm1(-dt*16);
+    a.brake+=((a.pedal||a.braking?1:0)-a.brake)*-Math.expm1(-dt*16);
     tails.lamp.color.setRGB(.5+.5*a.brake,.012+.03*a.brake,.006+.012*a.brake);
     tails.glow.opacity=.2+.65*a.brake;
     tails.pool.opacity=.11+.26*a.brake;
@@ -329,7 +340,7 @@ export function traffic(T,scene,road){
   const lights=fleet.map(()=>({headlight:true,across:0,ahead:0,strength:0}))
   function illuminate(car,light,s,gap,dt){
     const {headlights}=car.g.userData
-    const target=car.dir<0&&(gap>50||gap< -12)?1:0
+    const target=car.flash?+(Math.sin(car.flash*19)>-.2):car.dir<0&&(gap>50||gap< -12)?1:0
     car.high=(car.high??target)
     car.high+=(target-car.high)*(-Math.expm1(-dt*11))
     const power=car.high
@@ -353,100 +364,386 @@ export function traffic(T,scene,road){
     light.across=dx*Math.cos(s.yaw)-dz*Math.sin(s.yaw)
     light.ahead=facing
   }
+  // A driver is on the road ('road'), out of control after a blow ('loose'),
+  // steering back or to the shoulder ('steer') or standing there ('parked').
   function place(a,d){
     dress(a);
-    a.d=d;a.lane=2.8*a.dir+drift(a,d);a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=prudent(a);a.contact=false
+    a.d=d;a.lane=2.8*a.dir+drift(a,d);a.lastLane=a.lane;a.speed=prudent(a);
+    a.mode='road';a.blow=0;a.skew=0;a.spin=0;a.timer=0;a.alarm=0;a.flash=0;a.honk=0;a.stuck=0;a.pedal=false;
+    a.hazard=false;a.pull=0;a.heading=route(a);a.goal=0;
   }
-  for(const a of fleet)place(a,a.start)
+  // Heading of a car that follows the road, 0 is along +d.
+  const slope=d=>(road(d+2)-road(d-2))*.25;
+  const route=a=>(a.dir>0?0:Math.PI)+Math.atan(slope(a.d)+(a.turn||0));
+  const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
+  for(const [k,a] of fleet.entries()){
+    a.mass=weights[k];a.half=a.g.userData.half;a.long=2.15;place(a,a.start);
+  }
   // What the driver hears of each car: distance, side, approach, pace, size.
   const passing=fleet.map((a,k)=>({near:0,across:0,closing:0,pace:0,deep:k===2}));
+
+  // Everything that stands on the road: how wide it is across the lane.
+  const obstacles=[];
+  function survey(s,dt,offset){
+    obstacles.length=0;
+    const add=(it,d,lane,yaw,half,long)=>obstacles.push({it,d,lane,
+      wide:half*Math.abs(Math.cos(yaw))+long*Math.abs(Math.sin(yaw))});
+    for(const a of fleet)if(a.mode==='parked'||a.mode==='loose')add(a,a.d,a.lane,a.heading-Math.atan(slope(a.d)),a.half,a.long);
+    s.stood=s.v<1.5?(s.stood||0)+dt:0;
+    if(s.stood>1.2)add(s,s.d,offset,s.yaw-Math.atan(slope(s.d)),.9,2.2);
+    if(fallen?.still&&Math.abs(fallen.lane)<5)add(tree,fallen.d,fallen.lane,fallen.yaw,.5,1.3);
+  }
+  // Where to drive and how fast: the lane, obstacles, cars ahead, the player.
+  function decide(a,s,dt,offset){
+    const plan={lane:2.8*a.dir+drift(a,a.d),pace:prudent(a),swerve:1.6};
+    const hold=(ahead,room)=>{plan.pace=Math.min(plan.pace,Math.max(0,(ahead-room)*.8))};
+    a.passing=false;
+    let waiting=false;
+    for(const o of obstacles){
+      if(o.it===a)continue;
+      const ahead=(o.d-a.d)*a.dir,q=o.lane*a.dir,clear=o.wide+a.half+.3;
+      if(ahead<-5.5||ahead>42||Math.abs(q-2.8)>clear)continue;
+      const right=q+clear,left=q-clear;
+      const lane=right<=4.7?right:left;
+      let free=lane>-3.9;
+      if(free&&lane<1.6&&ahead>4){
+        // The other half of the road is needed: let those who have it go first.
+        for(const b of fleet)if(b!==a&&b.dir!==a.dir&&b.mode!=='parked'&&b.mode!=='loose'){
+          const gap=(b.d-a.d)*a.dir;
+          if(gap>-4&&gap<ahead+45&&(a.dir>0||b.passing))free=false;
+        }
+        const gap=(s.d-a.d)*a.dir,towards=s.v*Math.cos(s.yaw-s.slip)*(s.direction||1)*a.dir<-1;
+        if(o.it!==s&&gap>0&&gap<ahead+55&&towards)free=false;
+      }
+      if(free){
+        plan.lane=lane*a.dir;plan.pace=Math.min(plan.pace,Math.max(5,ahead*.5));a.passing=true;
+        if(Math.abs(a.lane-plan.lane)>.5)hold(ahead,ahead>5.2?4.6:-9);
+      }else{hold(ahead,8.5);waiting=true}
+    }
+    const other=fleet[fleet.indexOf(a)^2],ahead=(other.d-a.d)*a.dir; // two cars per direction
+    if(ahead>0&&Math.abs(other.lane-a.lane)<2.4&&other.mode!=='parked')hold(ahead,7);
+    const gap=(s.d-a.d)*a.dir,width=a.half+1.15,drifting=Math.sin(s.yaw-s.slip-Math.atan(slope(s.d)))*s.v*(s.direction||1);
+    if(a.dir>0&&gap>0&&!a.passing&&Math.abs(offset-a.lane)<width+.5){
+      hold(gap,7);
+      if(gap<16&&s.v<2)waiting=true;
+    }
+    a.stuck=waiting&&a.speed<1?a.stuck+dt:0;
+    if(a.stuck>2.5){a.honk=.35;a.stuck=-3-4*Math.random()}
+
+    // The player comes head-on in this lane.
+    a.flash=0;
+    if(a.dir<0&&gap>0&&gap<95){
+      const closing=a.speed+Math.max(0,s.v*Math.cos(s.yaw-s.slip)*(s.direction||1)),left=(gap-4.3)/Math.max(1,closing);
+      const meets=offset+drifting*Math.min(.8,Math.max(0,left)*.5);
+      const danger=left<3.4&&s.v>3&&Math.min(Math.abs(offset-a.lane),Math.abs(meets-a.lane),Math.abs(meets+2.8))<width+.3;
+      a.alarm=danger?a.alarm+dt:Math.max(0,a.alarm-dt*2);
+      if(a.alarm>a.habit.reaction){
+        a.flash=a.alarm;
+        if(left<2.1)a.honk=Math.max(a.honk,.25);
+        plan.pace=Math.min(plan.pace,Math.max(3,(left-1)*6));
+        plan.lane=offset<-3.9?-1.1:-4.75;plan.swerve=2.6;
+      }
+    }else a.alarm=0;
+    return plan;
+  }
+
+  function drive(a,s,dt,offset){
+    const speed0=a.speed;
+    a.px=road(a.d)+a.lane;a.before=a.d;a.pedal=false;
+    a.honk=Math.max(0,a.honk-dt);
+    if(a.mode==='loose'){
+      for(let t=dt;t>0;t-=1/120){
+        const h=Math.min(t,1/120);
+        a.pull=coast(a,h,a.blow>2.4?.85:.18);
+        // Deep snow of the bank stops the car.
+        const over=Math.abs(a.x-road(a.d))-5.3,side=Math.sign(a.x-road(a.d));
+        if(over>0&&serviceSide(a.d)!==side){
+          const drag=Math.exp(-h*(1.5+5*over));
+          a.vx*=drag;a.vd*=drag;a.spin*=drag;
+          if(over>1.1)a.x=road(a.d)+side*6.4;
+        }
+      }
+      a.lane=a.x-road(a.d);a.speed=Math.hypot(a.vx,a.vd);
+      a.pedal=a.blow>2.4;
+      const sin=Math.sin(a.heading=a.yaw),cos=Math.cos(a.yaw),side=a.vx*cos-a.vd*sin,along=a.vx*sin+a.vd*cos;
+      const astray=Math.abs(wrap(a.yaw-route(a)));
+      if(a.blow>2.4?a.speed<.25&&Math.abs(a.spin)<.2:Math.abs(side)<.7&&Math.abs(a.spin)<.3){
+        a.pull=0;
+        if(a.blow>8.5||astray>1.05||a.blow>2.4&&Math.abs(a.lane)>5.4){a.mode='parked';a.speed=0;a.timer=0}
+        else{
+          a.mode='steer';a.speed=Math.max(0,along);
+          a.timer=a.blow>2.4?1.2+1.5*Math.random():0;
+          a.goal=a.blow>2.4?4.5*a.dir:0;
+          if(!a.goal&&a.blow>.5)a.honk=.5+.5*Math.random();
+        }
+      }
+    }else if(a.mode==='parked'){
+      a.speed=0;a.timer+=dt;a.pull=0;
+      if(a.timer>.9)a.hazard=true;
+      a.pedal=a.timer<.9;
+    }else{
+      const plan=decide(a,s,dt,offset);
+      if(a.mode==='steer'){
+        a.timer=Math.max(0,a.timer-dt);
+        if(a.goal){plan.lane=a.goal;plan.pace=Math.min(plan.pace,3.2);a.hazard=a.timer<.6}
+        if(a.timer)plan.pace=0;
+        a.speed=Math.min(a.speed+dt*1.9,Math.max(plan.pace,a.speed-6*dt));
+        // Aim at a point ahead in the lane, as a driver would.
+        const reach=Math.max(6,a.speed),x=road(a.d)+a.lane;
+        const aim=Math.atan2(road(a.d+a.dir*reach)+plan.lane-x,a.dir*reach);
+        const bend=clamp(2*Math.sin(wrap(aim-a.heading))/reach,-.2,.2);
+        a.heading+=bend*a.speed*dt;a.pull=bend*a.speed**2;
+        const nx=x+Math.sin(a.heading)*a.speed*dt;
+        a.d+=Math.cos(a.heading)*a.speed*dt;a.lane=nx-road(a.d);
+        const off=wrap(a.heading-route(a));
+        if(Math.abs(a.lane-plan.lane)<.22&&Math.abs(off)<.12){
+          if(a.goal){a.mode='parked';a.timer=1}
+          else{a.mode='road';a.skew=off;a.blow=0}
+        }
+      }else{
+        a.speed=Math.max(Math.min(plan.pace,a.speed+dt*1.9),speed0-9*dt);
+        a.lane+=clamp(plan.lane-a.lane,-dt*plan.swerve,dt*plan.swerve)*Math.min(1,a.speed/3);
+        a.d+=a.dir*a.speed*dt;
+        a.pull=a.dir*a.speed**2*(road(a.d+3)-2*road(a.d)+road(a.d-3))/9;
+      }
+    }
+    a.accel+=(clamp((a.speed-speed0)/dt,-9,4)-a.accel)*-Math.expm1(-dt*7);
+  }
+
+  // The rigid body behind a car, and the car behind the body again.
+  function loosen(a){
+    if(a.mode!=='loose'){
+      a.x=road(a.d)+a.lane;
+      if(a.mode==='road')a.heading=route(a)+a.skew;
+      a.yaw=a.heading;a.spin=0;
+      const v=a.mode==='road'?a.speed*Math.hypot(1,slope(a.d)):a.speed;
+      a.vx=Math.sin(a.yaw)*v;a.vd=Math.cos(a.yaw)*v;
+    }
+    return a;
+  }
+  const me={mass:1,half:.865,long:2.15};
+  function board(s){
+    const dir=s.direction||1,course=s.yaw-s.slip,k=s.knock??={x:0,d:0,spin:0};
+    me.x=s.x;me.d=s.d;me.yaw=s.yaw;
+    me.vx=dir*Math.sin(course)*s.v+k.x;me.vd=dir*Math.cos(course)*s.v+k.d;
+    me.spin=s.v>3?(s.courseRate||0)+(s.slipRate||0):k.spin;
+  }
+  function alight(s){
+    const dir=s.direction||1,sin=Math.sin(me.yaw)*dir,cos=Math.cos(me.yaw)*dir,k=s.knock;
+    const along=Math.max(0,me.vx*sin+me.vd*cos),side=me.vx*cos-me.vd*sin;
+    // The tires carry a skid of up to 70°. The rest pushes the car bodily.
+    const skid=clamp(side,-2.7*along,2.7*along);
+    s.x=me.x;s.d=me.d;
+    s.v=Math.hypot(along,skid);
+    s.slip=-Math.atan2(skid,along||1e-9)*(s.v>.05);
+    s.courseRate=0;
+    const spin=clamp(me.spin,-2.7,2.7);
+    s.slipRate=s.v>3?spin:0;k.spin=s.v>3?0:spin;
+    k.x=me.vx-(sin*along+cos*skid);k.d=me.vd-(cos*along-sin*skid);
+  }
+  // What a push leaves when the wheels cannot roll that way.
+  function settle(s,dt){
+    const k=s.knock;
+    if(!k)return;
+    const v=Math.hypot(k.x,k.d);
+    if(v){
+      s.x+=k.x*dt;s.d+=k.d*dt;
+      const left=Math.max(0,1-5*dt/v);k.x*=left;k.d*=left;
+    }
+    if(k.spin){s.yaw+=k.spin*dt;k.spin-=clamp(k.spin,-6*dt,6*dt)}
+  }
+
+  function drop(a,vx,vd){
+    if(tree.parent!==a.g.userData.shell)return;
+    scene.attach(tree);
+    for(const rope of tree.userData.ropes)rope.visible=false;
+    fallen={vx,vd,vy:2.2+Math.random(),spin:(Math.random()<.5?-1:1)*(1+1.5*Math.random()),still:false};
+    tree.rotation.order='YXZ';
+    dust.burst(a,tree.position.x,1.6,-tree.position.z,vx,vd,10,1.5);
+  }
+  function tumble(s,dt){
+    if(tree.parent!==scene||!fallen)return;
+    const f=fallen,p=tree.position;
+    f.d=-p.z;f.lane=p.x-road(f.d);f.yaw=tree.rotation.y+Math.atan(slope(f.d));
+    if(f.d<s.d-90||f.d>s.d+350){tree.removeFromParent();fallen=null;return}
+    if(f.still){
+      // Driving over it drags it along.
+      if(Math.hypot(p.x-s.x,f.d-s.d)<2.3&&s.v>1.5){
+        f.vx=Math.sin(s.yaw-s.slip)*s.v*.8;f.vd=Math.cos(s.yaw-s.slip)*s.v*.8*(s.direction||1);
+        f.vy=.8;f.spin=2*Math.random()-1;f.still=false;s.v*=.93;
+        if(s.ride)s.ride.verticalSpeed+=.35;
+        s.impacts.push({force:.06,across:0,own:true});
+        dust.burst(fleet[0],p.x,.2,f.d,f.vx,f.vd,8,2);
+      }
+      return;
+    }
+    f.vy-=9.8*dt;p.x+=f.vx*dt;p.z-=f.vd*dt;p.y+=f.vy*dt;tree.rotation.y+=f.spin*dt;
+    const floor=ground(f.d,p.x-road(f.d))-.02;
+    const down=p.y<=floor;
+    if(down){p.y=floor;if(f.vy<-1.5)dust.burst(fleet[0],p.x,.2,f.d,f.vx,f.vd,9,1.6);f.vy=Math.max(0,-f.vy*.22)}
+    const level=Math.exp(-dt*(down?14:1.5));
+    tree.rotation.x*=level;tree.rotation.z*=level;
+    if(down&&f.vy<.5){
+      const v=Math.hypot(f.vx,f.vd),left=Math.max(0,1-4.6*dt/Math.max(.01,v));
+      f.vx*=left;f.vd*=left;f.spin*=Math.exp(-dt*3);
+      if(v<.1){f.still=true;p.y=floor}
+    }
+  }
+
+  // The visible and audible side of a blow. dv: change of speed of the car.
+  function wreck(a,s,hit,blow,dv,own){
+    const force=blow.closing,vx=(a.vx+(own?me.vx:0))/(own?2:1),vd=(a.vd+(own?me.vd:0))/(own?2:1);
+    if(force>.7){
+      const across=clamp(((hit.x-s.x)*Math.cos(s.yaw)-(hit.d-s.d)*Math.sin(s.yaw))/2.5,-.8,.8);
+      s.impacts.push({force:Math.min(1,force/15),across,own});
+      dust.burst(a,hit.x,.4,hit.d,vx,vd,Math.min(40,Math.round(3+force*2.4)),Math.min(5,.8+force*.3));
+      if(force>4)shards.burst(hit.x,hit.d,vx,vd,Math.min(60,Math.round(force*3.4)),Math.min(6,1+force*.28));
+    }
+    const {coat,cap}=a.g.userData;
+    if(dv>2.2){
+      // The snow slides off the roof the way the car was going.
+      const load=(cap.visible?16:6)*a.snowed;
+      dust.burst(a,a.x,a.g.userData.roof,a.d,a.was.vx,a.was.vd,Math.round(load),1.4);
+      cap.visible=false;a.snowed*=dv>5?.3:.6;
+      drop(a,a.was.vx*.8,a.was.vd*.8);
+    }
+    const sin=Math.sin(a.yaw),cos=Math.cos(a.yaw),kx=a.vx-a.was.vx,kd=a.vd-a.was.vd;
+    a.pose.vr-=clamp(.16*(kx*cos-kd*sin),-1.3,1.3);
+    a.pose.vp-=clamp(.11*(kx*sin+kd*cos),-1.1,1.1);
+  }
+  function collide(a,s,own){
+    const b=own?me:s.partner,hit=touch(a,b);
+    if(!hit)return null;
+    for(const o of own?[a]:[a,b])o.was={vx:o.vx,vd:o.vd};
+    const blow=strike(a,b,hit);
+    for(const [o,dv] of own?[[a,blow.a]]:[[a,blow.a],[b,blow.b]]){
+      o.spin=clamp(o.spin,-3.6,3.6);
+      // Repeated scrapes of one accident do not add up, the worst counts.
+      o.blow=o.mode==='loose'||o.mode==='steer'||o.mode==='parked'?Math.max(o.blow,dv):dv;
+      if(o.mode==='parked'||o.goal)o.blow=Math.max(o.blow,2.5);
+      o.mode='loose';o.heading=o.yaw;
+      wreck(o,s,hit,blow,dv,own);
+    }
+    return {hit,blow};
+  }
+  // Follow both cars along the frame in short steps, or fast ones pass
+  // through each other between two pictures.
+  function meet(a,s,oldD,oldX){
+    if(Math.abs(a.d-s.d)>14+Math.abs(s.d-oldD)+Math.abs(a.d-a.before))return false;
+    const ax=road(a.d)+a.lane,x1=s.x,d1=s.d,ad=a.d;
+    const steps=clamp(Math.ceil(Math.hypot((x1-oldX)-(ax-a.px),(d1-oldD)-(ad-a.before))/.2),1,60);
+    const probe={half:a.half,long:a.long,yaw:a.mode==='road'?route(a)+a.skew:a.mode==='loose'?a.yaw:a.heading};
+    board(s);
+    for(let i=1;i<=steps;i++){
+      const t=i/steps;
+      probe.x=a.px+(ax-a.px)*t;probe.d=a.before+(ad-a.before)*t;
+      me.x=oldX+(x1-oldX)*t;me.d=oldD+(d1-oldD)*t;
+      if(!touch(probe,me))continue;
+      loosen(a);a.x=probe.x;a.d=probe.d;
+      const vx=me.vx,vd=me.vd,{hit,blow}=collide(a,s,true);
+      // Spend the rest of the frame with the new speeds.
+      const left=(1-t)*s.frame;
+      a.x+=a.vx*left;a.d+=a.vd*left;me.x+=me.vx*left;me.d+=me.vd*left;
+      a.lane=a.x-road(a.d);
+      alight(s);
+      s.scrape=Math.max(s.scrape,blow.slide>1?blow.slide:0);
+      const kx=me.vx-vx,kd=me.vd-vd,dv=Math.hypot(kx,kd);
+      if(dv>.3){
+        const sin=Math.sin(s.yaw),cos=Math.cos(s.yaw),ride=s.ride;
+        if(ride){
+          ride.pitchSpeed+=clamp(.13*(kx*sin+kd*cos),-1.5,1.5);
+          ride.rollSpeed+=clamp(.12*(kx*cos-kd*sin),-1.1,1.1);
+          ride.verticalSpeed+=Math.min(.35,dv*.03);
+        }
+        s.jolt=Math.max(s.jolt||0,Math.min(1,dv/9));
+        if(dv>2||Math.abs(me.spin)>.5)s.dazed=Math.max(s.dazed||0,.001);
+      }
+      return blow.closing>.5;
+    }
+    return false;
+  }
+
   const update = (s,dt,oldD=s.d,oldX=s.x,snow=0)=>{
     s.trafficLights=lights
     s.passing=passing
-    s.horn=0
+    s.horn=0;s.impacts=[];s.scrape=0;s.frame=dt
+    settle(s,dt);
     if(s.resetTraffic||Math.abs(s.d-prev)>65){
+      if(tree.parent===scene){tree.removeFromParent();fallen=null}
       for(const a of fleet)place(a,s.d+a.start)
-      s.resetTraffic=false
+      s.resetTraffic=false;oldD=s.d;oldX=s.x
     }
     prev=s.d
     let hit=false
-    const oldOffset=oldX-road(oldD);
-    let offset=s.x-road(s.d);
-    const heading=Math.atan((road(s.d+1)-road(s.d-1))*.5);
-    const sin=Math.abs(Math.sin(s.yaw-heading)),cos=Math.abs(Math.cos(s.yaw-heading));
-    // Bounds in road coordinates account for the car rotating during a slide.
-    const clearance=(1.03+.865*cos+2.15*sin)/Math.cos(heading);
-    const depth=2.24+2.15*cos+.865*sin;
+    const offset=s.x-road(s.d);
+    survey(s,dt,offset);
     for(const [i,a] of fleet.entries()){
       const other=fleet[i^2] // two cars per direction
-      a.wait=a.wait<=dt+1e-8?0:a.wait-dt
-      if(!a.wait && a.d<s.d-(a.dir>0?155:85))place(a,Math.max(s.d+120,other.d+135))
-      if(!a.wait && a.dir>0 && a.d>s.d+350)place(a,Math.min(s.d-100,other.d-130))
-      a.before=a.d
-      const speed0=a.speed
-      const ahead=(other.d-a.d)*a.dir
-      let limit=ahead>0?Math.max(0,(ahead-7)*.8):a.v
-      if(a.dir>0 && a.d<s.d && Math.abs(offset-a.lane)<clearance+.5)
-        limit=Math.min(limit,Math.max(0,(s.d-a.d-7)*.8))
-      a.speed=a.wait?0:Math.min(prudent(a),a.speed+dt*1.9,limit)
-      const gap0=a.d-s.d
-      // A stopped car can pass a stationary obstacle on the inner side.
-      const blocked=gap0*a.dir<=0 && !a.wait && a.contact && Math.abs(gap0)<depth+1 && Math.abs(offset-a.lane)<clearance+.25
-      if(blocked&&!a.pass)a.pass=clamp(offset+(offset>=a.lane?-1:1)*(clearance+.45),-5,5)
-      if(a.pass && (gap0*a.dir>depth+2 || Math.abs(gap0)>12))a.pass=0
-      const target=a.pass||2.8*a.dir+drift(a,a.d)
-      if(!a.wait)a.lane+=clamp(target-a.lane,-dt*1.6,dt*1.6)
-      if(!blocked)a.d+=a.dir*a.speed*dt
-      let gap=a.d-s.d
-      // After a glancing hit or a change of yaw, allow motion out of overlap.
-      const wasLong=Math.abs(a.before-oldD)/depth, wasSide=Math.abs(oldOffset-a.lane)/clearance
-      const separating=a.contact && (wasLong>=wasSide
-        ? (oldD-s.d)*(a.before-oldD)>0
-        : (offset-oldOffset)*(oldOffset-a.lane)>0)
-      if(!separating && Math.abs(gap)<depth && Math.abs(offset-a.lane)<clearance){
-        if(!a.contact){
-          a.wait=30;a.contact=true;hit=true
-        }
-        a.speed=0
-        a.d=a.before
-        // Discard only the attempted movement into the obstacle.
-        s.d=oldD;s.x=oldX;offset=oldOffset
-        s.v=s.slip=s.courseRate=s.slipRate=s.wheelSpin=0
-        gap=a.d-s.d
-      }else if(Math.abs(gap)>depth+1 || Math.abs(offset-a.lane)>clearance+.4)a.contact=false
-      if(a.wait>20.00000001)s.horn=Math.max(s.horn,1/(1+(gap/23)**2))
-      a.accel+=(clamp((a.speed-speed0)/dt,-9,4)-a.accel)*-Math.expm1(-dt*7)
+      if(a.d<s.d-(a.dir>0?155:85))place(a,Math.max(s.d+120,other.d+135))
+      if(a.dir>0 && a.d>s.d+350)place(a,Math.min(s.d-100,other.d-130))
+      drive(a,s,dt,offset);
+    }
+    for(const a of fleet)if(meet(a,s,oldD,oldX))hit=true;
+    // Cars also run into each other when one of them is out of its lane.
+    for(let i=0;i<fleet.length;i++)for(let j=i+1;j<fleet.length;j++){
+      const a=fleet[i],b=fleet[j];
+      if(a.mode==='road'&&b.mode==='road'||a.mode==='parked'&&b.mode==='parked'||Math.abs(a.d-b.d)>7)continue;
+      const bodies=[a,b].map(o=>({half:o.half,long:o.long,x:road(o.d)+o.lane,d:o.d,yaw:o.mode==='road'?route(o)+o.skew:o.heading}));
+      if(!touch(...bodies))continue;
+      loosen(a);loosen(b);s.partner=b;collide(a,s,false);
+      for(const o of [a,b])o.lane=o.x-road(o.d);
+    }
+    tumble(s,dt);
+    for(const [i,a] of fleet.entries()){
+      const gap=a.d-s.d;
+      if(a.honk)s.horn=Math.max(s.horn,1/(1+(gap/23)**2))
       const wide=road(a.d)+a.lane-s.x,far=Math.hypot(gap,wide),voice=passing[i]
       if(a.far!==null)a.closing+=(clamp((a.far-far)/dt,-70,70)-a.closing)*-Math.expm1(-dt*14)
       a.far=far
       voice.near=1/(1+(far/6.5)**2);voice.pace=a.speed;voice.closing=a.closing
       voice.across=(wide*Math.cos(s.yaw)-gap*Math.sin(s.yaw))/Math.max(4,far)
-      a.g.userData.coat.cover.value=clamp(a.snowed*(.85+.3*snow),0,1)
+      const cover=a.g.userData.coat.cover,snowed=clamp(a.snowed*(.85+.3*snow),0,1);
+      cover.value+=(snowed-cover.value)*(a.fresh?-Math.expm1(-dt*9):1);a.fresh=true;
       trails[i].advance(Math.abs(a.d-a.before),dt,snow)
+      const {blink,blinkers}=a.g.userData.tails;
+      a.beat=a.hazard?(a.beat||0)+dt:0;
+      blink.opacity=.95*T.MathUtils.smoothstep(Math.sin(a.beat*8.4),-.15,.15);
+      for(const lamp of blinkers)lamp.visible=a.hazard;
       a.g.visible=gap<280&&gap> -84
       lights[i].strength=0
       if(!a.g.visible)continue
       const corner=(road(a.d+3)-2*road(a.d)+road(a.d-3))/9;
-      const distance=Math.abs(a.before-a.d);
-      // Sideways metres per metre of road: the nose points where the car goes.
-      const veer=distance>.001?clamp((a.lane-a.lastLane)/distance*a.dir,-.3,.3):0;
-      a.turn+=(veer-a.turn)*-Math.expm1(-dt*6);
-      const dodge=-a.turn*2.5;
-      a.g.userData.roll(distance,clamp(corner*-5*a.dir+dodge,-1,1),false);
+      let distance=Math.abs(a.before-a.d);
+      if(a.mode==='road'){
+        // Sideways metres per metre of road: the nose points where the car goes.
+        const veer=distance>.001?clamp((a.lane-a.lastLane)/distance*a.dir,-.3,.3):0;
+        a.turn+=(veer-a.turn)*-Math.expm1(-dt*6);
+        a.skew*=Math.exp(-dt*4);
+        a.heading=route(a)+a.skew;
+        a.g.userData.roll(distance,clamp(corner*-5*a.dir-a.turn*2.5,-1,1),false);
+      }else{
+        a.turn=0;
+        if(a.mode==='loose')distance=(a.vx*Math.sin(a.yaw)+a.vd*Math.cos(a.yaw))*dt*(a.blow>2.4?.12:1);
+        else distance=a.speed*dt;
+        a.g.userData.roll(distance,a.mode==='steer'?clamp(-a.pull/Math.max(4,a.speed**2)*6,-1,1):0,false);
+      }
       a.lastLane=a.lane;
-      a.g.position.set(road(a.d)+a.lane,0,-a.d);
-      a.g.rotation.y=(a.dir>0?Math.PI:0)+Math.atan((road(a.d-2)-road(a.d+2))*.25-a.turn);
-      lean(a,dt,corner);
+      const rise=serviceSide(a.d)===Math.sign(a.lane)?0:.3*T.MathUtils.smoothstep(Math.abs(a.lane),5,6.4);
+      a.g.position.set(road(a.d)+a.lane,rise,-a.d);
+      a.g.rotation.y=Math.PI-a.heading;
+      lean(a,dt,a.pull);
       const {track,axle}=a.g.userData,yaw=a.g.rotation.y,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
       if(Math.abs(gap)<150)for(const [n,side] of [track,-track].entries())
         trails[i].roll(n,a.g.position.x+side*cosYaw-axle*sinYaw,a.g.position.z-side*sinYaw-axle*cosYaw,
-          1+2*a.speed*dt,()=>({slide:.12,half:.14,strength:.55}));
-      illuminate(a,lights[fleet.indexOf(a)],s,gap,dt)
+          1+2*a.speed*dt,()=>a.mode==='loose'?{slide:.6,half:.2,strength:.8}:{slide:.12,half:.14,strength:.55});
+      illuminate(a,lights[i],s,gap,dt)
     }
     shine(s,dt);
     dust(s,dt,snow,fleet);
+    shards.update(dt);
     return hit;
   };
+  update.shards = shards.mesh
   update.fleet = fleet
   update.tree = tree
   return update

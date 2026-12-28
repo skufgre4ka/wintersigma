@@ -2,7 +2,7 @@ import {startMenu} from './start.js'
 import {gearbox} from './gearbox.js?v=3'
 import {gamepad,press,turnWheel} from './controls.js'
 import {mobile} from './mobile.js?v=3'
-import {sound} from './sound.js?v=6'
+import {sound} from './sound.js?v=7'
 import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
 import {shaders} from './shaders.js?v=6'
@@ -17,7 +17,7 @@ import {wind} from './wind.js?v=3'
 import {track,serviceLocation} from './track.js?v=4'
 import {forest} from './forest.js?v=4'
 import {lighting} from './light.js?v=8'
-import {traffic} from './traffic.js?v=8'
+import {traffic} from './traffic.js?v=9'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
@@ -108,7 +108,7 @@ for(const id of ['fm','deck','dial']){
 const reflect=mirrors(T,scene,renderer)
 const bonnet=hood(T,scene)
 const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
-warm(renderer,updates[3].tree,camera,scene).catch(console.error)
+for(const model of [updates[3].tree,updates[3].shards])warm(renderer,model,camera,scene).catch(console.error)
 const blow=wind(T,scene)
 const imprint=marks(T,scene,road)
 let handTap=0,orbit=0
@@ -177,6 +177,16 @@ onkeyup=e=>{if(e.key==='Meta')keys={};keys[e.code]=0};onblur=()=>{keys={};handTa
 const touch=mobile()
 $('recover').onclick=()=>reset(s.d)
 const physics=[a,b,drift],transmit=gearbox()
+// After a blow the car really slides, whatever the driving mode. The usual
+// handling comes back once it runs straight again.
+function recover(dt){
+  if(!s.dazed)return
+  s.dazed+=dt
+  if(s.dazed>4||s.dazed>.5&&Math.abs(s.slip)<.07&&Math.abs(s.slipRate||0)<.25){
+    s.dazed=0
+    if(mode.selectedIndex!==2)s.surface=undefined
+  }
+}
 const surface=$('surface')
 const refuelButton=document.createElement('button')
 refuelButton.id='refuel';refuelButton.hidden=true
@@ -229,13 +239,14 @@ const oldD=s.d,oldX=s.x
 let hit=false
 for(let t=dt;t>0;t-=1/120){
 let h=Math.min(t,1/120)
-steer=turnWheel(steer,input.steer,s,h,mode.selectedIndex===2,input.analog)
+const drifting=s.dazed>0||mode.selectedIndex===2
+steer=turnWheel(steer,input.steer,s,h,drifting,input.analog)
 const previousSpeed=s.v
 const lateral=s.x-road(s.d)
 const access=station&&Math.abs(station.d-s.d)<32&&lateral*station.side>0
 const depth=access?0:Math.min(1,Math.max(0,(Math.abs(lateral)-3.65)/1.65))
 const ground=depth>.1?'slush':surface.value
-physics[mode.selectedIndex](s,{...input,steer:direction*steer},h,mode.selectedIndex===2?1:grip,ground)
+physics[drifting?2:mode.selectedIndex](s,{...input,steer:direction*steer},h,drifting?1:grip,ground)
 // A spinning rear tyre packs a path. Keep its tread speed separate from body speed.
 const throttle=Math.min(1,input.gas*(input.drive||0))*(1-input.brake)*(1-s.handPressure)
 const spin=depth*throttle*Math.max(0,1-s.v/6)
@@ -258,6 +269,7 @@ const edge=forecourt?29:5.45
 if(Math.abs(dx)>edge){hit=true;s.x=road(s.d)+Math.sign(dx)*edge;s.v*=Math.exp(-2*h);s.yaw+=(heading(s.d)-s.yaw)*h*8;s.slip*=1-h*9}
 suspension(s,h,previousSpeed,direction)
 }
+recover(dt)
 scene.fog.density=.012
 hit=updates[3](s,dt,oldD,oldX,snow)||hit
 score(s,dt,hit)
@@ -278,6 +290,14 @@ camera.position.set(s.x,(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.hei
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
 const pitch=third?-.215+.065*Math.abs(Math.sin(orbit)):-.115
 camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
+// The jolt of a crash shakes the head, and the car around it moves along.
+s.jolt=s.jolt>.004?s.jolt*Math.exp(-dt*6.5):0
+if(s.jolt){
+  const beat=now*.001
+  camera.rotation.x+=.016*s.jolt*Math.sin(beat*71)
+  camera.rotation.y+=.014*s.jolt*Math.sin(beat*57+1)
+  camera.rotation.z+=.02*s.jolt*Math.sin(beat*63+2)
+}
 bonnet.update(s,camera,sway(ride),view.top+view.height*.5-.5,!third,dt,snow)
 imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)

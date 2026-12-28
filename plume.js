@@ -71,6 +71,19 @@ export function plume(T,scene){
       size:.3+.25*Math.random(),grow:.75+.6*Math.random(),alpha:.32+.22*Math.random()
     });
   }
+  // Snow thrown up by a crash or knocked off a roof.
+  function burst(car,x,y,d,vx,vd,amount,force){
+    for(let i=0;i<amount;i++){
+      if(puffs.length>=count)puffs.shift();
+      const angle=Math.random()*Math.PI*2,out=force*(.3+.7*Math.random()),carry=.2+.6*Math.random();
+      puffs.push({
+        car,age:0,life:.8+1.2*Math.random(),
+        x:x+Math.sin(angle)*.4,y:y+.3*Math.random(),z:-d+Math.cos(angle)*.4,
+        u:vx*carry+Math.sin(angle)*out,v:.5+force*.45*Math.random(),w:-vd*carry+Math.cos(angle)*out,
+        size:.25+.3*Math.random(),grow:.9+.9*Math.random(),alpha:.45+.3*Math.random()
+      });
+    }
+  }
   // Light reaching a point, in the linear colours of the scene.
   function light(p,s,out){
     out[0]=.05;out[1]=.052;out[2]=.065;
@@ -95,7 +108,7 @@ export function plume(T,scene){
     out[0]+=red;out[1]+=red*.06;out[2]+=red*.04;
   }
   const colour=[0,0,0];
-  return (s,dt,snow,fleet)=>{
+  const update=(s,dt,snow,fleet)=>{
     for(const a of fleet){
       // Fresh snow is loose. In clear weather only the packed dust is left.
       const rate=a.g.visible&&Math.abs(a.d-s.d)<130?52*Math.min(1.3,(a.speed/14)**2)*(.6+.6*snow):0;
@@ -119,4 +132,6 @@ export function plume(T,scene){
     geo.instanceCount=n;mesh.visible=n>0;
     place.needsUpdate=tint.needsUpdate=true;
   };
+  update.burst=burst;
+  return update;
 }

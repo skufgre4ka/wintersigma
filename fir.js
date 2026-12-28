@@ -57,10 +57,11 @@ export function roofTree(T){
   const add=(geo,color)=>{const m=new T.Mesh(geo,new T.MeshLambertMaterial({color}));root.add(m);return m};
   add(new T.CylinderGeometry(.012,.055,long,9).rotateX(-Math.PI/2).translate(0,axis,-long/2+.12),0x5b4532);
   add(new T.CircleGeometry(.054,14).translate(0,axis,.122),0xd0a873);
+  const ropes=root.userData.ropes=[];
   for(const [z,bulk] of [[-.7,.39],[-1.3,.31]]){
     const over=[[-.66,-.03],[-bulk,axis*.9],[-bulk*.6,axis+bulk*.62],[0,axis+bulk*.86],[bulk*.6,axis+bulk*.62],[bulk,axis*.9],[.66,-.03]];
     const curve=new T.CatmullRomCurve3(over.map(([x,y])=>new T.Vector3(x,y,z)));
-    add(new T.TubeGeometry(curve,28,.011,5),0xd8842a);
+    ropes.push(add(new T.TubeGeometry(curve,28,.011,5),0xd8842a));
   }
   // A red rag marks the overhanging tip.
   const rag=add(new T.PlaneGeometry(.17,.26).rotateY(Math.PI),0xc81d14);
