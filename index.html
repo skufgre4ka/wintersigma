@@ -1,0 +1,25 @@
+<!doctype html><html lang="ru"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Семёрка · Зимник</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101014;color:#fff;font:15px system-ui;overflow:hidden}canvas,img,#grain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#grain{opacity:.075}header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;gap:12px;text-shadow:0 2px 6px black}header{top:3%;font-weight:600}footer{bottom:4%}b{color:#ffb265;letter-spacing:2px}button,select,input{font:inherit;background:#141519ce;color:white;border:1px solid #fff3;border-radius:8px;padding:8px 12px;cursor:pointer}button:hover,select:hover{border-color:#ffb265}#speed{font-size:52px;font-weight:300}#panel{position:fixed;right:4%;top:12%;width:min(360px,92vw);background:#111216f5;border:1px solid #ffffff25;padding:20px;border-radius:15px;line-height:1.75;max-height:82vh;overflow:auto}input{width:53%}small{color:#cbc9c4}#msg{margin-left:auto}#hint{position:fixed;bottom:1%;right:4%;font-size:12px}#angle{color:#ffb265;font-size:23px}#touch{display:none} @media(pointer:coarse){#touch{position:fixed;bottom:2%;left:3%;right:3%;display:flex;gap:8px;touch-action:none}footer{bottom:16%}#touch button{padding:15px;touch-action:none}}@media(max-width:850px){header{gap:4px;font-size:12px}header b,#hint{display:none}button,select{padding:5px}}
+header{flex-wrap:wrap}#msg{max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} @media(max-width:1100px){header b{display:none}header{font-size:12px;gap:5px}header select,header button{padding:5px}}@media(max-width:1400px){header{font-size:13px;gap:6px}header b{display:none}header select,header button{padding:6px}}#levels{position:fixed;right:4%;top:12%;z-index:6;background:#111214f5;border:1px solid #fff3;border-radius:12px;padding:17px;width:min(320px,91vw);font-size:14px}#levels label{display:grid;grid-template-columns:1fr 39% 45px;align-items:center;margin:15px 0 5px}#levels input{width:100%;accent-color:#ffae63}#levels output{text-align:right;font-variant-numeric:tabular-nums;color:#ffb265}#levels button{margin-top:14px;width:100%}#gear{border:1px solid #ffb2649c;border-radius:50%;padding:5px;width:33px;text-align:center} @media(max-width:750px){#levels{top:26%}}#autoWipe[aria-pressed=true]{color:#ffbf7c;border-color:#976536}header{gap:6px}header select,header button{padding:6px 8px} @media(max-width:1550px){header b{display:none}header{font-size:12px;gap:4px}header button,header select{padding:5px}}</style>
+<canvas id="world"></canvas><canvas id="snow"></canvas><img id="dash" src="dash.png"><canvas id="grain"></canvas>
+<header><b>VII / ЗИМНИК</b><span id="dist"></span><span id="msg"></span>
+<select id="toy" aria-label="Игрушка на торпеде" title="Игрушка на торпеде">
+<option value="">Игрушка · Нет</option><option value="husky">Хаски</option>
+<option value="beagle">Бигль</option><option value="bernard">Сенбернар</option>
+<option value="dalmatian">Далматин</option><option value="ship">Корабль</option></select>
+<select id="mode"><option>1 · Аркада</option><option>2 · Задний привод</option><option>3 · Дрифт (тест)</option></select>
+<select id="surface" hidden aria-label="Покрытие"><option value="snow">Укатанный снег</option><option value="ice">Лёд</option><option value="slush">Каша</option></select>
+<select id="weather"><option>Ясно</option><option selected>Снег</option><option>Метель</option><option>Буран</option></select>
+<select id="air" aria-label="Ветер" onchange="this.blur()"><option>Ветер · Авто</option><option>Штиль</option><option>Умеренный</option><option>Сильный</option></select><select id="look" aria-label="Шейдер" onchange="this.blur()"><option>Оригинал</option><option>Янтарь</option><option>Полярная ночь</option><option>Нуар</option></select><button id="cam" title="C · Камера, Q/E · Обзор сбоку в режиме от третьего лица">C · Вид</button><button id="wipe" title="Один взмах">F · Щётки</button><button id="autoWipe" title="Shift + F · Автоматические дворники" aria-pressed="true">Авто ✓</button><button id="sound">Звук</button></header>
+<section id="levels" hidden><b>ЗВУК ИГРЫ</b>
+<label>Двигатель<input name="motor" type="range" min="0" max="100" value="82"><output></output></label>
+<label>Дорога и ветер<input name="road" type="range" min="0" max="100" value="83"><output></output></label>
+<button id="quiet"></button></section>
+<footer><span id="gear" title="Передача">1</span><span id="speed">0</span>км/ч　<span id="angle"></span><span style="flex:1"></span><small id="hint">WASD · Ехать　 Пробел · Ручник　 O · Радио　 H · Скрыть</small></footer>
+<div id="touch"><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button><button style="margin-left:auto" data-k="Space">Ручник</button><button data-k="KeyS">Тормоз</button><button data-k="KeyW">Газ</button></div>
+<script type="module" src="app.js"></script></html>
+
+
+
+
