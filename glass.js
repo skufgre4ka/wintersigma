@@ -21,7 +21,7 @@ function water(dt,heat,snow){
       a.melt-=dt*warmth
       if(a.melt>0)continue
       frost.save();frost.globalCompositeOperation='destination-out';frost.globalAlpha=1
-      frost.beginPath();frost.arc(a.x,a.y,a.r*2.1,0,Math.PI*2);frost.fill();frost.restore()
+      frost.beginPath();frost.arc(a.x,a.y,Math.max(a.r*2.1,a.size||0),0,Math.PI*2);frost.fill();frost.restore()
     }
     a.r-=dt*(.04+warmth*.12)
     if(a.y>430||a.r<.55){drops.splice(i,1);continue}
@@ -59,7 +59,7 @@ function updateFilm(){
   film.drawImage(tracks.canvas,0,0)
   condensation.version++;elapsed=0
 }
-let frost,flake,phase=1,carry=0,age=0,wet;
+let frost,flake,crystals,phase=1,carry=0,age=0,wet;
 let ice,innerIce,mirrorCarry=0;
 const pivots=[525,974];
 const pivotY=449,armLength=224,halfBlade=164,parkAngle=-.235;
@@ -121,14 +121,61 @@ function prepare(){
     c.beginPath();c.arc(32+r*Math.cos(a),32+r*Math.sin(a),1+Math.random()*4,0,6.284);c.fill();
   }
   flake=c.canvas;
+  crystals=Array.from({length:8},(_,n)=>n<5?star():clump());
+}
+// A six-armed snowflake, slightly irregular and half melted at the centre.
+function star(){
+  const c=layer(64,64);
+  c.translate(32,32);c.lineCap='round';
+  c.shadowColor='rgba(214,228,244,.8)';c.shadowBlur=3;
+  const twigs=[.36,.56,.76].map(at=>[at+.08*(Math.random()-.5),.16+.17*Math.random()]);
+  for(let arm=0;arm<6;arm++){
+    c.save();c.rotate(arm*Math.PI/3+.08*(Math.random()-.5));
+    const reach=24+4*Math.random();
+    c.strokeStyle='rgba(242,247,255,.92)';c.lineWidth=3;
+    c.beginPath();c.moveTo(0,0);c.lineTo(reach,0);c.stroke();
+    c.lineWidth=2.1;
+    for(const [at,size] of twigs)for(const side of [-1,1]){
+      if(Math.random()<.12)continue;
+      const x=at*reach,d=size*reach;
+      c.beginPath();c.moveTo(x,0);c.lineTo(x+d*.62,side*d);c.stroke();
+    }
+    c.restore();
+  }
+  c.fillStyle='rgba(236,243,253,.7)';c.beginPath();c.arc(0,0,6,0,6.284);c.fill();
+  return c.canvas;
+}
+// Several flakes stuck together.
+function clump(){
+  const c=layer(64,64);
+  for(let n=0;n<26;n++){
+    const a=Math.random()*6.284,r=19*Math.random()**.8,size=5+13*Math.random();
+    c.globalAlpha=.35+.5*Math.random();
+    c.drawImage(flake,32+r*Math.cos(a)-size/2,32+r*Math.sin(a)*.8-size/2,size,size);
+  }
+  return c.canvas;
+}
+// A large flake sticks to the glass until a wiper takes it or it melts.
+function stick(x,y){
+  const d=13+15*Math.random()**1.6;
+  frost.save();
+  frost.globalAlpha=.72+.28*Math.random();
+  frost.translate(x,y);frost.rotate(Math.random()*6.284);
+  frost.scale(1,.78+.22*Math.random());
+  frost.drawImage(crystals[Math.floor(Math.random()*crystals.length)],-d/2,-d/2,d,d);
+  frost.restore();
+  if(drops.length<128)
+    drops.push({x,y,r:1.1+d*.055,size:d*.56,seed:Math.random()*6.28,melt:1.4+2.6*Math.random()})
 }
 function impact(rim){
   const x=355+Math.random()*1085;
   const y=rim ? 431-35*Math.random()**2 : 86+345*Math.random();
-  const d=(rim?4.7:1.1)+(rim?12.8:6.6)*Math.random()**4;
+  const large=!rim&&Math.random()<.06;
+  const d=large?9:(rim?4.7:1.1)+(rim?12.8:6.6)*Math.random()**4;
   frost.globalAlpha=.38+Math.random()*.55;
-  frost.drawImage(flake,x-d/2,y-d/2,d,d);
-  if(!rim && d>2.4 && drops.length<128 && Math.random()<.94)
+  if(large)stick(x,y);
+  else frost.drawImage(flake,x-d/2,y-d/2,d,d);
+  if(!rim && !large && d>2.4 && drops.length<96 && Math.random()<.94)
     drops.push({x,y,r:.42+d*.43*Math.random()**.48,seed:Math.random()*6.28,melt:.055+Math.random()*.26})
   // Store the angle at which the rubber will meet this flake.
   const normal=armLength*Math.sin(parkAngle+.025);
