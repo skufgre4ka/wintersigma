@@ -19,7 +19,7 @@ import {lighting} from './light.js?v=8'
 import {traffic} from './traffic.js?v=6'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
-import {hood} from './hood.js'
+import {hood} from './hood.js?v=2'
 import {marks} from './marks.js?v=2'
 import {warm} from './warm.js'
 import {filmGrain} from './grain.js'
@@ -73,18 +73,19 @@ function suspension(s,dt,previousSpeed,direction){
   ride.roll+=ride.rollSpeed*dt
   toy(ride,dt)
 }
+// The driver's head follows only part of the movement of the car.
+// The cabin and the bonnet share this motion. Shifts are in window heights.
+function sway({height,pitch,roll}){
+  return {x:roll*.24,y:-(height*.55+pitch*.68),tilt:-roll*.72}
+}
 let swing=0,omega=0,depth=0,oldV=0
 function animateCabin(dt,input){
   pine.hidden=third
   cabin.hidden=third
   if(!third){
     toy.draw()
-    // The driver's head follows only part of the movement of the car.
-    const {height,pitch,roll}=s.ride
-    const horizontal=roll*innerHeight*.24
-    const vertical=-(height*.55+pitch*.68)*innerHeight
-    const tilt=-roll*.72
-    cabin.style.transform=`translate3d(${horizontal}px,${vertical}px,0) rotate(${tilt}rad) scale(1.075)`
+    const {x,y,tilt}=sway(s.ride)
+    cabin.style.transform=`translate3d(${x*innerHeight}px,${y*innerHeight}px,0) rotate(${tilt}rad) scale(1.075)`
   }
   const side=Math.min(1,s.v/17)*steer*.36+s.slip*.41+Math.sin(s.d*2)*.012*Math.min(s.v/7,1)
   depth+=(Math.max(-.13,Math.min(.1,(s.v-oldV)*.012/dt))-depth)*(1-Math.exp(-dt*6))
@@ -255,7 +256,7 @@ camera.position.set(s.x,(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.hei
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
 const pitch=third?-.215+.065*Math.abs(Math.sin(orbit)):-.115
 camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
-bonnet.update(s,dir,!third,dt,snow)
+bonnet.update(s,camera,sway(ride),view.top+view.height*.5-.5,!third,dt,snow)
 imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
 const look=$('look').selectedIndex

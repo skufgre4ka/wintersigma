@@ -3,7 +3,7 @@ import {snowcap} from './snowcap.js';
 // The bonnet and front wings seen through the windshield. They are cut out of
 // the exterior model, so the streetlights shade the same panels in both views.
 // From the seat the paint mirrors the night sky: darker than snow, with glints.
-const eye={x:-.33,lift:.105};
+const eye={x:-.33,y:1.26,pitch:-.115,lift:.105};
 
 // Keep only the triangles in front of the windshield and above the wheels.
 // Panels hidden under the bonnet would catch the light through its air vents.
@@ -25,6 +25,11 @@ function cut(T,mesh,material,inner){
 export function hood(T,scene){
   const root=new T.Group(),body=new T.Group(),cap=snowcap(T);
   root.add(body);scene.add(root);
+  // The panels as the driver sees them in a car at rest.
+  const seat=new T.Matrix4().makeRotationX(-eye.pitch)
+    .multiply(new T.Matrix4().makeTranslation(-eye.x,eye.lift-eye.y,0));
+  const shift=new T.Matrix4(),turn=new T.Matrix4();
+  root.matrixAutoUpdate=false;
   return {
     // Call before the model gets a parent: its world matrix is then car space.
     attach(model){
@@ -43,17 +48,25 @@ export function hood(T,scene){
       bay.rotation.x=-Math.PI/2;bay.position.set(0,.72,-1.2);
       body.add(bay);
     },
-    // The dashboard is fixed to the view, so the bonnet shares its direction.
+    // The dashboard is a flat picture that sways over the view. The bonnet
+    // repeats its exact shift and tilt on the screen, so the two never part.
     // The driver sits left of the centreline. The camera is slightly higher than
     // a real seat, and the lift keeps the panel above the dashboard edge.
-    update(s,dir,visible,dt,snow){
+    // sway: x, y in window heights, y down; centre: the picture's middle below
+    // the middle of the window, in the same units.
+    update(s,camera,sway,centre,visible,dt,snow){
       cap.update(s,dt,snow);
       root.visible=visible;
       if(!visible)return;
-      root.position.set(s.x-eye.x*Math.cos(dir),0,-s.d-eye.x*Math.sin(dir));
-      root.rotation.y=-dir;
-      body.position.y=eye.lift+s.ride.height;
-      body.rotation.set(s.ride.pitch,0,s.ride.roll);
+      const depth=2*Math.tan(camera.fov*Math.PI/360);
+      const x=(sway.x+centre*Math.sin(sway.tilt))*depth;
+      const y=(sway.y+centre*(1-Math.cos(sway.tilt)))*depth;
+      // Shifting in proportion to distance moves the whole picture evenly.
+      shift.set(1,0,-x,0, 0,1,y,0, 0,0,1,0, 0,0,0,1);
+      camera.updateMatrixWorld();
+      root.matrix.copy(camera.matrixWorld).multiply(shift)
+        .multiply(turn.makeRotationZ(-sway.tilt)).multiply(seat);
+      root.matrixWorldNeedsUpdate=true;
     }
   };
 }
