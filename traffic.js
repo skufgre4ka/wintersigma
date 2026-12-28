@@ -1,4 +1,4 @@
-import {rounded,winterSky,coachwork,wheels,fenders} from './car.js';
+import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=4';
 // Local +Z points toward the player. Batch bodywork and luminous trim separately.
 export function traffic(T,scene,road){
   const paint=new T.MeshPhongMaterial({vertexColors:true,shininess:62,specular:0x57524d,envMap:winterSky(T),reflectivity:.092,combine:T.MixOperation});
@@ -43,6 +43,7 @@ export function traffic(T,scene,road){
   const poolGeo=new T.PlaneGeometry(6.6,17).rotateX(-Math.PI/2);
   function build(type,body){
     const g=new T.Group(),van=type===2,wagon=type===1,suv=type===3;
+    const headlights=g.userData.headlights={lens:lensMat.clone(),glow:glow.clone(),pool:pool.clone()}
     const dark=0x141519,glass=0x22303a,trim=0x969da4,snow=0xd4dce4;
     const w=van?1.98:suv?1.835:wagon?1.79:1.705,h=van?1.15:suv?1.044:wagon?.954:.865,roof=van?2.13:suv?1.796:wagon?1.565:1.428;
     const f=van?1.71:suv?1.064:wagon?1.23:1.067,b=van||wagon||suv?-2.02:-1.48;
@@ -159,11 +160,10 @@ export function traffic(T,scene,road){
       const x=sign*(half-.259),y=h-.222;
       const angle=sign*(wagon?.164:van?.032:.087);
       const surround=rounded(T,.435,.194,.095,.044);surround.rotateZ(angle);part(surround,dark,x,y,2.079);
-      const lamp=new T.Mesh(suv?new T.CircleGeometry(.098,24):new T.PlaneGeometry(van?.39:.346,van?.178:.139),lensMat);
+      const lamp=new T.Mesh(suv?new T.CircleGeometry(.098,24):new T.PlaneGeometry(van?.39:.346,van?.178:.139),headlights.lens);
       lamp.position.set(x,y,2.132);lamp.rotation.z=angle;g.add(lamp);
       box(x+sign*.19,y+.016,2.13,.052,.129,.025,0xf29a39,true);
-      const halo=new T.Sprite(glow);halo.scale.set(2.45,1.79,1);halo.position.set(x,y,2.196);g.add(halo);
-      const streak=new T.Sprite(glow);streak.scale.set(5.1,.089,1);streak.position.copy(halo.position);g.add(streak);
+      const halo=new T.Sprite(headlights.glow);halo.scale.set(2.45,1.79,1);halo.position.set(x,y,2.196);g.add(halo);
     }
     groups.forEach((batch,j)=>{
       const pos=[],norm=[],colors=[];
@@ -182,13 +182,14 @@ export function traffic(T,scene,road){
       if(pos.length)g.add(new T.Mesh(result,j?light:fenders(T,paint,axle,radius)));
     });
     const shade=new T.Mesh(poolGeo,new T.MeshBasicMaterial({map:tex,color:0x08090a,transparent:true,opacity:.91,depthWrite:false}));shade.position.y=.045;shade.scale.set(.74,.58,1);g.add(shade);
-    const beam=new T.Mesh(poolGeo,pool.clone());g.userData.pool=beam.material;beam.position.set(0,.036,6.6);g.add(beam);
+    const beam=new T.Mesh(poolGeo,headlights.pool);beam.position.set(0,.036,6.6);g.add(beam);
+    headlights.beam=beam;
     scene.add(g);return g;
   }
   const fleet=[0x963c2b,0x426576,0xaaa79a,0x375541].map((c,k)=>({
-    g:build(k,c),v:[14,17,12,16][k],d:93+k*132,hit:false
+    g:build(k,c),v:[14,17,12,16][k],dir:k%2?1:-1, start:[93,65,231,211][k], wait:0, speed:0
   }));
-  const queue=fleet.slice();
+
 
   // One real light follows the nearest oncoming car and fades between cars.
   const headlight=new T.SpotLight(0xffe4b8,0,48,.5,.8,1);
@@ -196,85 +197,126 @@ export function traffic(T,scene,road){
   let lit=null,level=0;
   function shine(s,dt){
     let next=null;
-    for(const a of queue){
+    for(const a of fleet){
       const gap=a.d-s.d;
-      if(gap>-1.5&&gap<75&&(!next||a.d<next.d))next=a;
+      if(a.dir<0&&gap>-1.5&&gap<75&&(!next||a.d<next.d))next=a;
     }
     if(next===lit)level=Math.min(1,level+dt*1.6);
     else{
       level=Math.max(0,level-dt*4);
-      if(lit)lit.g.userData.pool.opacity=.48*(1-.75*level);
       if(!level)lit=next;
     }
+    const high=lit?.high??0;
     if(lit){
-      const sin=Math.sin(lit.g.rotation.y),cos=Math.cos(lit.g.rotation.y),{x,z}=lit.g.position;
+      const yaw=lit.g.rotation.y,sin=Math.sin(yaw),cos=Math.cos(yaw),{x,z}=lit.g.position;
+      const reach=17+16*high;
       headlight.position.set(x+2.3*sin,.72,z+2.3*cos);
-      headlight.target.position.set(x+17*sin,-.35,z+17*cos);
-      lit.g.userData.pool.opacity=.48*(1-.75*level);
+      headlight.target.position.set(x+reach*sin,-.35,z+reach*cos);
+      // The painted pool of light gives way to the real one.
+      lit.g.userData.headlights.pool.opacity*=1-.75*level;
     }
-    headlight.intensity=34*level;
+    headlight.intensity=(34+14*high)*level;
     headlight.userData.glow=.95*level;
     s.oncoming=headlight;
   }
 
   let prev=0;
   const clamp=T.MathUtils.clamp;
-  for(const a of fleet){a.lane=-2.8;a.side=0}
-  const update = (s,dt)=>{
-    const reset=Math.abs(s.d-prev)>65;prev=s.d;
-    let hit=false,lead=-Infinity;
-    if(reset)queue.splice(0,queue.length,...fleet);
-    for(const [k,a] of queue.entries()){
-      if(reset){a.d=s.d+93+k*132;a.hit=false;a.side=0;a.lane=-2.8}
-      a.before=a.d; a.d=Math.max(a.d-a.v*dt,lead+38);
-      lead=a.d;
+  const lights=fleet.map(()=>({headlight:true,across:0,ahead:0,strength:0}))
+  function illuminate(car,light,s,gap,dt){
+    const {headlights}=car.g.userData
+    const target=car.dir<0&&(gap>50||gap< -12)?1:0
+    car.high=(car.high??target)
+    car.high+=(target-car.high)*(-Math.expm1(-dt*11))
+    const power=car.high
+    headlights.pool.opacity=.46+.44*power
+    headlights.glow.opacity=.48+.50*power
+    headlights.lens.color.setScalar(.68+.32*power)
+    headlights.beam.scale.y=1+1.35*power
+    headlights.beam.position.z=6.6+10.5*power
+    const yaw=car.g.rotation.y
+    const dx=car.g.position.x+2.13*Math.sin(yaw)-s.x
+    const dz=gap-2.13*Math.cos(yaw)
+    const forward=dz*Math.cos(yaw)-dx*Math.sin(yaw)
+    const lateral=dx*Math.cos(yaw)+dz*Math.sin(yaw)
+    const distance=Math.hypot(dx,dz)
+    const facing=dz*Math.cos(s.yaw)+dx*Math.sin(s.yaw)
+    const falloff=1-T.MathUtils.smoothstep(distance,6,32)
+    const spread=4.5+Math.max(0,forward)*.4
+    const cone=1/(1+(lateral/spread)**2)
+    light.strength=falloff*cone*T.MathUtils.smoothstep(forward,-2,3)*
+      T.MathUtils.smoothstep(facing,-3,2)*(.88+.12*power)
+    light.across=dx*Math.cos(s.yaw)-dz*Math.sin(s.yaw)
+    light.ahead=facing
+  }
+  function place(a,d){
+    a.d=d;a.lane=2.8*a.dir;a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=a.v;a.contact=false
+  }
+  for(const a of fleet)place(a,a.start)
+  const update = (s,dt,oldD=s.d,oldX=s.x)=>{
+    s.trafficLights=lights
+    s.horn=0
+    if(s.resetTraffic||Math.abs(s.d-prev)>65){
+      for(const a of fleet)place(a,s.d+a.start)
+      s.resetTraffic=false
     }
-    const offset=s.x-road(s.d);
+    prev=s.d
+    let hit=false
+    const oldOffset=oldX-road(oldD);
+    let offset=s.x-road(s.d);
     const heading=Math.atan((road(s.d+1)-road(s.d-1))*.5);
     const sin=Math.abs(Math.sin(s.yaw-heading)),cos=Math.abs(Math.cos(s.yaw-heading));
     // Bounds in road coordinates account for the car rotating during a slide.
     const clearance=(1.03+.865*cos+2.15*sin)/Math.cos(heading);
     const depth=2.24+2.15*cos+.865*sin;
-    for(const a of fleet){
-      if(a.d<s.d-39){
-        a.d=queue[queue.length-1].d+112+42*Math.sin(s.d*.019);
-        queue.push(queue.shift());
-        a.hit=false;a.side=0;a.lane=-2.8;
-      }
-      let gap=a.d-s.d;
-      a.g.visible=gap<280;
-      if(!a.g.visible)continue;
-      const diff=offset-a.lane;
-      if(gap>depth&&gap<depth+5&&!a.hit&&Math.abs(diff)<clearance+.2)
-        a.lane=clamp(a.lane+(diff>=0?-1:1)*dt*2,-4.85,4.85);
-      if(Math.abs(gap)<depth&&Math.abs(offset-a.lane)<clearance){
-        if(!a.hit){
-          hit=true;a.hit=true;
-          a.side=offset<a.lane?-1:1;
-          if(Math.abs(offset-a.side*clearance)>5.1)a.side=offset<0?-1:1;
-          s.v*=.24;
-          s.yaw=heading+.16*a.side;s.slip=-.085*a.side;
+    for(const [i,a] of fleet.entries()){
+      const other=fleet[i^2] // two cars per direction
+      a.wait=a.wait<=dt+1e-8?0:a.wait-dt
+      if(!a.wait && a.d<s.d-(a.dir>0?155:85))place(a,Math.max(s.d+120,other.d+135))
+      if(!a.wait && a.dir>0 && a.d>s.d+350)place(a,Math.min(s.d-100,other.d-130))
+      a.before=a.d
+      const ahead=(other.d-a.d)*a.dir
+      let limit=ahead>0?Math.max(0,(ahead-7)*.8):a.v
+      if(a.dir>0 && a.d<s.d && Math.abs(offset-a.lane)<clearance+.5)
+        limit=Math.min(limit,Math.max(0,(s.d-a.d-7)*.8))
+      a.speed=a.wait?0:Math.min(a.v,a.speed+dt*2.6,limit)
+      const gap0=a.d-s.d
+      // A stopped car can pass a stationary obstacle on the inner side.
+      const blocked=gap0*a.dir<=0 && !a.wait && a.contact && Math.abs(gap0)<depth+1 && Math.abs(offset-a.lane)<clearance+.25
+      if(blocked&&!a.pass)a.pass=clamp(offset+(offset>=a.lane?-1:1)*(clearance+.45),-5,5)
+      if(a.pass && (gap0*a.dir>depth+2 || Math.abs(gap0)>12))a.pass=0
+      const target=a.pass||2.8*a.dir
+      if(!a.wait)a.lane+=clamp(target-a.lane,-dt*1.6,dt*1.6)
+      if(!blocked)a.d+=a.dir*a.speed*dt
+      let gap=a.d-s.d
+      // After a glancing hit or a change of yaw, allow motion out of overlap.
+      const wasLong=Math.abs(a.before-oldD)/depth, wasSide=Math.abs(oldOffset-a.lane)/clearance
+      const separating=a.contact && (wasLong>=wasSide
+        ? (oldD-s.d)*(a.before-oldD)>0
+        : (offset-oldOffset)*(oldOffset-a.lane)>0)
+      if(!separating && Math.abs(gap)<depth && Math.abs(offset-a.lane)<clearance){
+        if(!a.contact){
+          a.wait=30;a.contact=true;hit=true
         }
-        // Hold nose-to-nose until the two bodies have room to pass.
-        const side=a.side;
-        a.lane=clamp(a.lane-side*dt*5.2,-4.93,4.93);
-        const pushed=clamp(offset+side*dt*3.7,-5.15,5.15);
-        s.x=road(s.d)+pushed;
-        if(gap>depth-1.6){
-          a.d=s.d+depth+.001;
-        }else{
-          a.lane=clamp(pushed-side*clearance,-4.95,4.95);
-          s.x=road(s.d)+clamp(a.lane+side*clearance,-5.15,5.15);
-        }
-      }
-      if(gap<-6)a.lane+=(-2.8-a.lane)*Math.min(1,dt*1.7);
+        a.speed=0
+        a.d=a.before
+        // Discard only the attempted movement into the obstacle.
+        s.d=oldD;s.x=oldX;offset=oldOffset
+        s.v=s.slip=s.courseRate=s.slipRate=s.wheelSpin=0
+        gap=a.d-s.d
+      }else if(Math.abs(gap)>depth+1 || Math.abs(offset-a.lane)>clearance+.4)a.contact=false
+      if(a.wait>20.00000001)s.horn=Math.max(s.horn,1/(1+(gap/23)**2))
+      a.g.visible=gap<280&&gap> -84
+      lights[i].strength=0
+      if(!a.g.visible)continue
       const corner=(road(a.d+3)-2*road(a.d)+road(a.d-3))/9;
       const dodge=(a.lane-(a.lastLane??a.lane))/Math.max(.001,dt*a.v);
-      const distance=Math.max(0,a.before-a.d);
+      const distance=Math.abs(a.before-a.d);
       a.g.userData.roll(distance,clamp(corner*5+dodge,-1,1),false);
       a.lastLane=a.lane;
       a.g.position.set(road(a.d)+a.lane,0,-a.d);
-      a.g.rotation.y=Math.atan((road(a.d-2)-road(a.d+2))*.25);
+      a.g.rotation.y=(a.dir>0?Math.PI:0)+Math.atan((road(a.d-2)-road(a.d+2))*.25);
+      illuminate(a,lights[fleet.indexOf(a)],s,gap,dt)
     }
     shine(s,dt);
     return hit;

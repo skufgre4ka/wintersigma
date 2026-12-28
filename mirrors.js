@@ -1,9 +1,9 @@
 // Both mirrors share one rear camera. The outer mirror samples its left shoulder.
-import {mirrorIce} from './glass.js';
+import {mirrorIce,condensation} from './glass.js?v=19';
 export function mirrors(T,scene,renderer){
   const outer=new Path2D('M81 341 Q81 306 95 305 Q141 298 189 301 Q203 302 202 322 L202 359 Q202 371 189 372 L95 375 Q80 375 81 358Z');
   const dash=document.getElementById('dash'),layer=document.createElement('canvas');
-  layer.id='mirrors';layer.width=1200;layer.height=600;dash.after(layer);
+  layer.id='mirrors';layer.width=1200;layer.height=600;document.getElementById('instruments').after(layer);
   const ctx=layer.getContext('2d'),buf=document.createElement('canvas');
   const w=224,h=84;buf.width=w;buf.height=h;
   const src=buf.getContext('2d');
@@ -44,6 +44,9 @@ export function mirrors(T,scene,renderer){
     reflect('M786 128 Q787 96 800 96 L1000 92 Q1013 92 1014 126 Q1015 139 1004 140 L797 144 Q785 144 786 128Z',48,42,288,68,784,91,232,54);
     reflect(outer,202,10,180,111,80,298,124,78);
     mirrorIce(ctx,outer);
+    // The exterior mirror is viewed through the misted door glass.
+    ctx.save();ctx.clip(outer);ctx.globalAlpha=.47*condensation.strength
+    ctx.fillStyle='#bdcad4';ctx.fillRect(78,296,128,82);ctx.restore()
   }
   let elapsed=.1;
   // Returns true when the scene was rendered for the mirrors in this frame.

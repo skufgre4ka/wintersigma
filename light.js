@@ -1,3 +1,4 @@
+import {serviceSide} from './track.js?v=4'
 // Winter sodium lamps and switchable headlights. All light slots are recycled.
 export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
@@ -35,18 +36,72 @@ export function lighting(T,scene,road) {
   }
   const slots=Array.from({length:count},()=>{
     const halo=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false}));
-    const streak=new T.Sprite(halo.material.clone());
-    scene.add(halo,streak);
-    return {halo,streak,color:new T.Color()};
+    scene.add(halo);
+    return {halo,color:new T.Color()};
   });
   const lights=[0,1].map(()=>{
     const light=new T.PointLight(0xffffff,0,24,2);
     scene.add(light);
     return light;
   });
+  // Two permanent light slots keep the shader layout stable across chunks.
+  const local=[0,1].map(()=>{
+    const light=new T.PointLight(0xffcd91,0,22,2)
+    scene.add(light)
+    return light
+  })
+  const pools=[...lights,...local]
+  const mask=document.createElement('canvas')
+  mask.width=128;mask.height=256
+  const p=mask.getContext('2d')
+  p.filter='blur(9px)';p.fillStyle='#080916'
+  p.beginPath();p.roundRect(16,18,96,220,24);p.fill()
+  const texture=new T.CanvasTexture(mask)
+  const plane=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2)
+  const shadows=Array.from({length:10},()=>{
+    const m=new T.Mesh(plane,new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}))
+    m.visible=false;scene.add(m);return m
+  })
+  const point=new T.Vector3(),shade=new T.Color()
+  // Between the two headlights, and the point they aim at.
+  const nose=new T.Vector3(),aimed=new T.Vector3()
+  function project(i,x,z,yaw,w,b,h,ground){
+    const m=shadows[i]
+    let sx=0,sz=0,total=0
+    for(const light of pools){
+      const dx=x-light.position.x,dz=z-light.position.z,r2=dx*dx+dz*dz
+      const power=light.intensity/(50+r2)*(1-T.MathUtils.smoothstep(r2,90,420))
+      const scale=h/Math.max(2,light.position.y-h)
+      sx+=dx*power*scale;sz+=dz*power*scale;total+=power
+    }
+    // Headlights also cast a moving shadow behind forecourt posts and pumps.
+    if(i<0 || (i>=5 && i<=8)){
+      const x0=x-nose.x,z0=z-nose.z
+      const ax=aimed.x-nose.x,az=aimed.z-nose.z
+      const length=Math.hypot(ax,az)||1
+      const ahead=(x0*ax+z0*az)/length
+      const side=Math.abs(x0*az-z0*ax)/length
+      const power=T.MathUtils.smoothstep(ahead,0,3)*(1-T.MathUtils.smoothstep(ahead,9,24))*
+        (1-T.MathUtils.smoothstep(side,.1*ahead,.55*Math.max(1,ahead)))*2
+      sx+=x0*.48*power;sz+=z0*.48*power;total+=power
+    }
+    sx/=total+.45;sz/=total+.45
+    if(i<0){
+      const scale=Math.min(1,6/Math.max(.001,Math.hypot(sx,sz)))
+      scene.userData.signProjections[-1-i].set(x,z,sx*scale,sz*scale)
+      return
+    }
+    m.visible=true
+    m.position.set(x+sx*.48,ground,z+sz*.48)
+    m.rotation.y=yaw
+    const cs=Math.cos(yaw),sn=Math.sin(yaw)
+    m.scale.set((w+Math.abs(sx*cs-sz*sn))*1.28,1,(b+Math.abs(sz*cs+sx*sn))*1.15)
+    m.material.opacity=.31+.43*total/(1+total)
+  }
   let first=NaN,lastWeather=-1,lastBeam;
   const cabinLight=new T.Color()
-  return (s,weather=1,highBeam=false)=>{
+  const cabinLamps=[...slots,...local].map(()=>({across:0,ahead:0,strength:0,warm:false}))
+  return (s,weather=1,highBeam=false,fleet=[])=>{
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
     const height=.67+(s.ride?.height??0);
     const aim=highBeam?65:17;
@@ -55,6 +110,8 @@ export function lighting(T,scene,road) {
       beam.position.set(s.x+2.05*dx-near*dz,height,-s.d+2.05*dz+near*dx);
       beam.target.position.set(s.x+aim*dx-far*dz,highBeam?.32:side<0?-.62:-.42,-s.d+aim*dz+far*dx);
     }
+    nose.lerpVectors(beams[0].position,beams[1].position,.5)
+    aimed.lerpVectors(beams[0].target.position,beams[1].target.position,.5)
     if(highBeam!==lastBeam||weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
       for(const beam of beams){
@@ -72,42 +129,101 @@ export function lighting(T,scene,road) {
       sky.intensity=.17+.06*haze;
       for(let j=0;j<count;j++){
         const k=start+j,d=k*spacing+10,z=-d;
-        const side=k%4===3?-1:1;
+        const side=-serviceSide(d)||(k%4===3?-1:1);
         const x=road(d)+7.25*side,lx=x-3.15*side;
         const slot=slots[j],warm=k%3!==2;
+        slot.fault=(k%20+20)%20===7
+        slot.power=1
         slot.color.setHex(warm?0xffb051:0xc2d7ff);
         box(pole,j*3,x,3.8,z,.18,7.6,.18);
         box(pole,j*3+1,x-1.6*side,7.48,z,3.25,.11,.11);
         box(pole,j*3+2,lx,7.42,z,.94,.18,.43);
         box(bulb,j,lx,7.27,z,1,1,1);
         bulb.setColorAt(j,new T.Color(warm?0xffedb2:0xecf5ff));
-        for(const spr of [slot.halo,slot.streak]){
-          spr.position.set(lx,7.22,z+.24);
-          spr.material.color.copy(slot.color);
-        }
+        slot.halo.position.set(lx,7.22,z+.24);
+        slot.halo.material.color.copy(slot.color);
         slot.halo.scale.setScalar(8+9*haze);
         slot.halo.material.opacity=.76;
-        slot.streak.scale.set(36,.22,1);
-        slot.streak.material.opacity=.52;
       }
       pole.instanceMatrix.needsUpdate=bulb.instanceMatrix.needsUpdate=bulb.instanceColor.needsUpdate=true;
       first=start;
       lastWeather=weather;
     }
+    const pumps=scene.userData.pumps,stop=scene.userData.stopLamp
+    for(let i=0;i<2;i++){
+      const light=local[i],base=pumps||(!i&&stop)
+      light.intensity=0
+      if(!base)continue
+      if(pumps)point.set(1,7.7,i?20:-20)
+      else point.set(-1.6,6,-3)
+      light.position.copy(point.applyQuaternion(base.quaternion).multiplyScalar(base.scale.x).add(base.position))
+      light.intensity=158*(1-T.MathUtils.smoothstep(Math.abs(light.position.z+s.d),45,80))
+    }
+    for(let j=0;j<count;j++){
+      const slot=slots[j]
+      if(!slot.fault)continue
+      const t=((s.time||0)+(start+j)*1.71+100000)%8.4
+      const dip=(center,width)=>Math.exp(-(((t-center)/width)**2))
+      slot.power=1-.86*dip(.42,.09)-.66*dip(.73,.065)-.75*dip(1.03,.15)
+      slot.halo.material.opacity=.76*slot.power
+      bulb.setColorAt(j,shade.copy(slot.color).multiplyScalar(slot.power))
+      bulb.instanceColor.needsUpdate=true
+    }
     // Swap only at zero intensity so no brightness jump at a boundary.
     cabinLight.setRGB(0,0,0)
+    // Sample all nearby bulbs, including the one receding behind the driver.
+    for(let j=0;j<count;j++){
+      const lamp=cabinLamps[j],slot=slots[j]
+      const offset=slot.halo.position.x-s.x
+      const along=-slot.halo.position.z-s.d
+      lamp.across=offset*Math.cos(s.yaw)-along*dx
+      lamp.ahead=offset*dx+along*Math.cos(s.yaw)
+      lamp.warm=slot.color.r>slot.color.b
+      const height=slot.halo.position.y-1.26
+      const distance2=offset*offset+along*along+height*height
+      const fade=1-T.MathUtils.smoothstep(distance2,68,280)
+      lamp.strength=slot.power*fade*height*height/distance2
+    }
+    for(let i=0;i<2;i++){
+      const light=local[i],lamp=cabinLamps[count+i]
+      const x=light.position.x-s.x,d=-light.position.z-s.d
+      lamp.across=x*Math.cos(s.yaw)-d*dx
+      lamp.ahead=x*dx+d*Math.cos(s.yaw)
+      lamp.warm=true;lamp.strength=light.intensity/(210+14*(x*x+d*d))
+    }
+    s.cabinLamps=cabinLamps
     for(let n=0;n<2;n++){
       const slot=slots[n+1],light=lights[n];
       light.position.copy(slot.halo.position);
       light.position.y=6.9;
       light.color.copy(slot.color);
       const ahead=(start+1+n)*spacing+10-s.d;
-      light.intensity=228*T.MathUtils.smoothstep(ahead,-11,-6)*(1-T.MathUtils.smoothstep(ahead,38,51));
+      light.intensity=228*slot.power*T.MathUtils.smoothstep(ahead,-11,-6)*(1-T.MathUtils.smoothstep(ahead,38,51));
       const falloff=light.intensity/(228*(1+ahead*ahead/95))
       cabinLight.r+=light.color.r*falloff
       cabinLight.g+=light.color.g*falloff
       cabinLight.b+=light.color.b*falloff
     }
+    const projections=scene.userData.signProjections
+    let used=0
+    for(const sign of scene.userData.roadSigns){
+      if(Math.abs(sign.d-s.d)>38||used===projections.length)continue
+      const pos=sign.object.position
+      project(-1-used++,pos.x,pos.z,0,0,0,2.25,0)
+    }
+    while(used<projections.length)projections[used++].set(0,0,0,0)
+    for(const m of shadows)m.visible=false
+    project(0,s.x,-s.d,-s.yaw,1.87,4.35,1.22,Math.abs(s.x-road(s.d))>3.65?.047:.012)
+    for(const [i,a] of fleet.entries()){
+      if(a.g.visible&&Math.abs(a.d-s.d)<80)project(i+1,a.g.position.x,-a.d,a.g.rotation.y,1.86,4.45,1.24,.014)
+    }
+    if(pumps && Math.abs(pumps.position.z+s.d)<75){
+      for(const [i,x,z,w,b,h] of [[5,3,20,.3,.3,3],[6,3,-20,.3,.3,3],[7,8,-6.8,5.9,1.6,2.1],[8,0,0,6,6,2.7]]){
+        point.set(x,0,z).multiplyScalar(.65).applyQuaternion(pumps.quaternion).add(pumps.position)
+        project(i,point.x,point.z,pumps.rotation.y,w,b,h,.025)
+      }
+    }
+    if(stop)project(9,stop.position.x,stop.position.z,stop.rotation.y,2.2,4.5,2,.15)
     s.cabinLight=cabinLight
     s.beams=beams
     s.lamps=lights

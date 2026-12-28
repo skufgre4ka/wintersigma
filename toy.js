@@ -154,14 +154,17 @@ function shipToy(canvas) {
   glass.addColorStop(.87,'#0a1a2826')
   glass.addColorStop(1,'#b7eef56b')
   const box = new Path2D('M6 21 H294 V110 H6Z')
-  let wave=0, flow=0, ripple=0, rippleSpeed=0
+  let wave=0, flow=0, ripple=0, rippleSpeed=0, time=0
   let x=0, drift=0, heave=0, lift=0, angle=0, spin=0
 
   function surface(at) {
-    return 74 + wave*Math.sin(at*Math.PI/288) + ripple*Math.cos(at*Math.PI/144)
+    const x=at*Math.PI/288
+    return 74 + wave*Math.sin(x) + ripple*Math.cos(x*2)
+      + 4.2*Math.sin(x*2.35-time*1.65) + 1.8*Math.sin(x*4.1+time*1.12)
   }
 
   function step(ride,dt,vertical) {
+    time+=dt
     // Two standing waves with different frequencies. Both conserve water volume.
     const forcing = 420*ride.roll + 210*ride.pitch
     flow += (48*(forcing-wave) - 2.8*flow)*dt - 85*vertical
@@ -201,6 +204,20 @@ function shipToy(canvas) {
     c.strokeStyle = '#92dfdd'
     c.lineWidth = 2
     c.stroke(line)
+    // Traveling crests add visible depth inside the miniature pool.
+    c.save()
+    c.globalAlpha=.27
+    c.lineWidth=1
+    for(let band=0;band<3;band++){
+      c.beginPath()
+      for(let px=8;px<=292;px+=4){
+        const py=surface(px-150)+8+band*13+2.5*Math.sin(px*.055-time*1.6+band*1.7)
+        if(px===8)c.moveTo(px,py);else c.lineTo(px,py)
+      }
+      c.strokeStyle=band===0?'#d8ffff':'#74ced0'
+      c.stroke()
+    }
+    c.restore()
     c.save()
     c.translate(150+x,surface(x)+heave)
     c.rotate(angle)
@@ -244,7 +261,8 @@ export function dashboardToy(cabin) {
   let nod=0, tilt=0, nodSpeed=0, tiltSpeed=0
   let lastVertical=0, lastPitch=0, lastRoll=0
   let ship
-  try { selector.value = localStorage.getItem('winter.toy') || '' } catch {}
+  selector.value='ship'
+  try { selector.value = localStorage.getItem('winter.toy.v2') ?? 'ship' } catch {}
   function choose() {
     const breed = selector.value
     ship = breed === 'ship' ? shipToy(base) : null
@@ -259,7 +277,7 @@ export function dashboardToy(cabin) {
     nod=tilt=nodSpeed=tiltSpeed=0
     head.style.transform = ''
     selector.blur()
-    try { localStorage.setItem('winter.toy',breed) } catch {}
+    try { localStorage.setItem('winter.toy.v2',breed) } catch {}
   }
   selector.onchange = choose
   choose()

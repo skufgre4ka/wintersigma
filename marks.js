@@ -1,4 +1,4 @@
-import {ground} from './track.js';
+import {ground} from './track.js?v=4';
 
 // Fresh tire marks. Every wheel lays a ribbon of quads into a ring buffer.
 // The ribbon scales the snow underneath instead of covering it, so it needs
@@ -70,12 +70,32 @@ export function marks(T,scene,road){
       float pressed=mix(.18+.25*block,.44*streaks,slide);
       float ridge=smoothstep(.55,.72,across)*(1.-smoothstep(.76,1.,across));
       float tone=1.-pressed*rut+ridge*(.1+.22*crumbs)*(.6+.6*slide);
-      gl_FragColor=vec4(vec3(.5*mix(1.,tone,clamp(visible,0.,1.))),1.);
+      float mark=mix(1.,tone,clamp(visible,0.,1.));
+      // The canvas blends in display space, but the mirrors and the colour
+      // presets blend in linear space. Look equally dark in both.
+      gl_FragColor=vec4(.5*linearToOutputTexel(vec4(vec3(pow(mark,2.2)),1.)).rgb,1.);
     }`
   });
   const mesh=new T.Mesh(geo,material);
   mesh.frustumCulled=false;mesh.renderOrder=-1;
   scene.add(mesh);
+
+  // Remember which spots are already pressed: rolling over a mark again, with
+  // the rear wheel or in reverse, hardly makes it darker.
+  const cell=.12,pressed=new Map();
+  const spot=(x,z)=>Math.round(x/cell)*1e8+Math.round(z/cell);
+  function rolled(x,z,n,now){
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const mark=pressed.get(spot(x+i*cell,z+j*cell));
+      if(mark&&now-mark.at<90&&(mark.n!==n||now-mark.at>1.5))return true;
+    }
+    return false;
+  }
+  function press(x,z,n,now){
+    const key=spot(x,z);
+    pressed.delete(key);pressed.set(key,{n,at:now});
+    if(pressed.size>quads*wheels.length)pressed.delete(pressed.keys().next().value);
+  }
 
   function lay(wheel,n,edge,slide,strength){
     const first=(n*quads+wheel.slot)*4;
@@ -110,11 +130,11 @@ export function marks(T,scene,road){
       const locked=wheel.end>0?Math.max(hand,s.wheelSpin??0):0;
       const slide=Math.min(1,Math.max(0,skew*2.6-.15)+locked*.85);
       const half=(.0875*Math.sqrt(1-skew*skew)+.13*skew)/.64;
-      const strength=.8+.2*slide;
+      const strength=rolled(x,z,n,travelled.value)?.15+.6*slide:.9+.1*slide;
       const points=[-1,1].map(k=>{
         const px=x-uz*half*k,pz=z+ux*half*k;
         const height=ground(-pz,px-road(-pz));
-        return [px,height+(height?.035:.014),pz];
+        return [px,height+(height?.035:.02),pz];
       });
       const edge={points,along:wheel.length+moved,slide,strength};
       if(!wheel.edge){wheel.edge={...edge,strength:0};wheel.last={x,z};wheel.length+=moved;continue}
@@ -122,6 +142,7 @@ export function marks(T,scene,road){
       lay(wheel,n,edge,slide,strength);
       if(moved>=step){
         wheel.edge=edge;wheel.last={x,z};wheel.length=edge.along;
+        press(x,z,n,travelled.value);
         wheel.slot=(wheel.slot+1)%quads;
       }
     }

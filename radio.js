@@ -3,7 +3,7 @@ export function radio(){
   box.innerHTML=`
 <style>
 #deck{position:fixed;z-index:1;left:70.6%;top:87%;width:14.6%;height:10%;border:0;background:transparent;padding:0}
-#deck span{position:absolute;left:24%;width:52%;height:38%;top:32%;overflow:hidden;background:#190e05eb;border:1px solid #633911;display:flex;align-items:center;color:#ffad42;text-shadow:0 0 4px #f86a00;font:bold min(.82vw,1.8vh) monospace}
+#deck span{position:absolute;left:30.5%;width:37.5%;height:27%;top:40%;overflow:hidden;background:#120a05e0;border:0;display:flex;align-items:center;color:#e79b49;text-shadow:0 0 2px #a84c00;font:bold min(.68vw,1.45vh) monospace}
 #deck em{white-space:pre;font-style:normal;text-transform:uppercase;display:block}
 @keyframes tapeRoll{to{transform:translateX(-50%)}}
 #tape{position:fixed;right:4%;bottom:21%;padding:14px;width:min(330px,92vw);background:#100f0feb;border:1px solid #ffc08b55;border-radius:12px;max-height:60vh;overflow:auto;font-size:14px}
@@ -25,7 +25,7 @@ export function radio(){
 #dial:hover span,#dial:focus span,#dial:active span{display:block}
 
 </style>
-<button id="fm" title="Магнитола · ваши треки" aria-label="Магнитола · ваши треки">FM</button>
+<button id="fm" title="Магнитола · ваши треки" aria-label="Магнитола · ваши треки"></button>
 <button id="dial" aria-label="Громкость" title="Потяните вверх или вниз либо вращайте колесо мыши"><i></i><span></span></button>
 <button id="deck" title="О · Магнитола" aria-label="Открыть магнитолу"><span><em> O · RADIO</em></span></button>
 <div id="tape" hidden>
@@ -41,23 +41,77 @@ export function radio(){
   const q=s=>box.querySelector(s),tape=q('#tape'),deck=q('#deck'),file=q('[type=file]'),label=q('output'),play=q('[data-play]'),ticker=q('em')
   const hint=document.querySelector('#hint')
   if(hint&&!hint.textContent.includes("Радио"))hint.append('　O · Музыка')
-  const dash=document.querySelector('#dash'),panel=document.querySelector('#panel')
+  const dash=document.querySelector('#dash')
   const fm=q('#fm'),dial=q('#dial')
   function sync(){
     const hide = dash.hidden
     deck.hidden=hide;dial.hidden=hide;fm.hidden=hide
-    if(panel&&!panel.hidden)tape.hidden=true
   }
-  for(const el of [dash,panel].filter(Boolean))new MutationObserver(sync).observe(el,{attributes:true,attributeFilter:['hidden']})
+  for(const el of [dash])new MutationObserver(sync).observe(el,{attributes:true,attributeFilter:['hidden']})
   new MutationObserver(sync).observe(box,{childList:true})
   sync()
   function toggle(){
-    if(tape.hidden&&panel)panel.hidden=true
     tape.hidden=!tape.hidden
     document.activeElement?.blur()
   }
   deck.onclick=q('[data-close]').onclick=toggle
   const audio=new Audio()
+  const spatial=audio
+  let muted=true, listener, context, lastAngle, lastView
+  function connect(ctx,output){
+    const source=ctx.createMediaElementSource(spatial)
+    const mix=ctx.createGain()
+    mix.connect(output)
+    const input=ctx.createGain()
+    const stereo=ctx.createChannelSplitter(2)
+    input.channelCount=2
+    input.channelCountMode='explicit'
+    source.connect(input).connect(stereo)
+    context=ctx
+    listener=ctx.listener
+    for(const [index,side] of [-1,1].entries()){
+      const panel=ctx.createBiquadFilter()
+      panel.type='peaking'
+      panel.frequency.value=side<0?142:151
+      panel.Q.value=1.35
+      panel.gain.value=1.8
+      const door=ctx.createPanner()
+      door.panningModel='equalpower'
+      door.distanceModel='inverse'
+      door.refDistance=.85
+      door.rolloffFactor=.42
+      door.setPosition(side*.78,.54,-.74)
+      stereo.connect(panel,index)
+      panel.connect(door)
+      door.connect(mix)
+      const reflection=ctx.createDelay(.04)
+      reflection.delayTime.value=side<0?.009:.013
+      const damp=ctx.createBiquadFilter()
+      damp.frequency.value=3200
+      const level=ctx.createGain()
+      level.gain.value=.12
+      panel.connect(reflection).connect(damp).connect(level).connect(mix)
+    }
+  }
+  function orient(angle,third){
+    if(!listener||(angle===lastAngle&&third===lastView))return
+    lastAngle=angle
+    lastView=third
+    const sin=Math.sin(angle),cos=Math.cos(angle)
+    const x=third?-6.3*sin:-.32,y=third?2.65:1.26,z=third?6.3*cos:0
+    if(listener.forwardX){
+      const time=context.currentTime
+      listener.forwardX.setTargetAtTime(sin,time,.025)
+      listener.forwardZ.setTargetAtTime(-cos,time,.025)
+      listener.positionX.setTargetAtTime(x,time,.035)
+      listener.positionY.setTargetAtTime(y,time,.035)
+      listener.positionZ.setTargetAtTime(z,time,.035)
+    }else{
+      listener.setOrientation(sin,0,-cos,0,1,0)
+      listener.setPosition(x,y,z)
+    }
+  }
+  audio.muted=true
   audio.volume=.55
   const volume=q('[type=range]')
   let origin
@@ -123,4 +177,5 @@ export function radio(){
     if(e.code==='BracketRight')skip(1)
     if(e.code==='BracketLeft')skip(-1)
   })
+  return {connect,orient,mute(value){audio.muted=value}}
 }

@@ -107,7 +107,7 @@ export function wind(T,scene){
     time+=dt;state=s
     const base=preset===0?[.16,.5,.85,1][w]:[0,0,.5,1][preset]
     const gust=.71+.18*Math.sin(time*1.35)+.11*Math.sin(time*3.1)
-    air+=(1.65*base*gust*Math.tanh(3*Math.cos(.115*time))-air)*(1-Math.exp(-dt*2.7))
+    air+=(1.65*base*gust*Math.tanh(90*Math.cos(Math.PI*Math.max(0,time-450)/900))-air)*(1-Math.exp(-dt*2.7))
     s.time=time;s.wind=air
     windDistance+=air*dt
     fallDistance+=(1.1+Math.abs(air)*2)*dt

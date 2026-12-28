@@ -1,18 +1,34 @@
 import {GLTFLoader} from './GLTFLoader.js'
 
 // The road streams indefinitely. Only the nearby stretch has live scenery.
-const period=12000
-const stations=[[84,-1],[4150,1],[8750,-1]]
+const period=30000
+const stations=[[84,-1],[4150,1],[8750,-1],[13360,1],[17600,-1],[23100,-1],[27400,1]]
+export function serviceLocation(d){
+  const lap=Math.floor(d/period)
+  let best=null,delta=Infinity
+  for(let k=lap-1;k<=lap+1;k++)for(const [at,side] of stations){
+    const center=k*period+at,gap=Math.abs(center-d)
+    if(gap<delta){delta=gap;best={d:center,side}}
+  }
+  return delta<36?best:null
+}
 export function serviceSide(d){
-  const local=(d%period+period)%period
-  for(const [at,side] of stations)if(Math.abs(at-local)<31)return side
-  return 0
+  const place=serviceLocation(d)
+  return place&&Math.abs(place.d-d)<31?place.side:0
 }
 
-// Height of the snowbank at an offset from the centre of the road.
-export function ground(d,x){
+function stopAt(k){return k*1250+360+Math.round(126*Math.sin(k*2.7))}
+export function stopSide(d){
+  const k=Math.round((d-360)/1250),at=stopAt(k)
+  return Math.abs(d-at)<10&&!serviceLocation(at)?(k%2?-1:1):0
+}
+
+// Height of the snow at an offset from the centre of the road: loose powder
+// on the shoulders, then the bank. Forecourts and bus stops are cleared.
+export function ground(d,x,service=serviceSide(d)||stopSide(d)){
   const a=Math.abs(x)
-  if(a<=5.5||Math.sign(x)===serviceSide(d))return 0
+  if(a<=5.5)return !service&&a>3.65?.026*(a-3.65)/1.85*(1+.45*Math.sin(d*3+x*7)):0
+  if(Math.sign(x)===service)return 0
   const t=d+Math.sign(x)*17;
   const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
   const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
@@ -24,7 +40,52 @@ export function ground(d,x){
 
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
-  const signs=[]
+  const shelter=new T.Group()
+  function part(group,x,y,z,w,h,b,color){
+    const mesh=new T.Mesh(new T.BoxGeometry(w,h,b),new T.MeshLambertMaterial({color}))
+    mesh.position.set(x,y,z);group.add(mesh)
+  }
+  for(const z of [-2,2]){
+    part(shelter,0,1.25,z,1.9,2.5,.1,0x405b68)
+    part(shelter,-.97,1.25,z,.1,2.5,.14,0xbec4c6)
+  }
+  part(shelter,.94,1.25,0,.1,2.5,4,0x475967)
+  part(shelter,0,2.58,0,2.35,.2,4.6,0xe3e9f4)
+  part(shelter,.48,.54,0,.64,.12,3.8,0x875836)
+  part(shelter,.86,1.6,1,.05,.75,.53,0xe5ddcb)
+  part(shelter,0,.07,0,2.35,.14,5,0x818994)
+  part(shelter,.88,3.1,-3,.14,6.2,.14,0x535354)
+  part(shelter,-.37,6.2,-3,2.6,.12,.15,0x535354)
+  const lantern=new T.Mesh(new T.BoxGeometry(.78,.15,.45),new T.MeshBasicMaterial({color:0xffe6bf}))
+  lantern.position.set(-1.6,6.08,-3);shelter.add(lantern)
+  function marker(type){
+    const group=new T.Group(),c=document.createElement('canvas')
+    c.width=c.height=128
+    const g=c.getContext('2d')
+    if(type==='bus'||type==='fuel'){
+      g.fillStyle='#1352b0';g.fillRect(15,0,98,128);g.fillStyle='white';g.fillRect(24,9,80,87)
+      g.fillStyle='#111'
+      if(type==='bus'){
+        g.fillRect(30,34,68,31)
+        for(let x=34;x<90;x+=15){g.fillStyle='white';g.fillRect(x,38,12,13);g.fillStyle='#111'}
+        for(const x of [44,84]){g.beginPath();g.arc(x,66,7,0,7);g.fill()}
+      }else{
+        g.fillRect(42,25,33,52);g.fillRect(37,76,43,5)
+        g.strokeStyle='#111';g.lineWidth=5;g.beginPath();g.moveTo(72,52);g.bezierCurveTo(100,50,82,97,90,42);g.lineTo(82,28);g.stroke()
+        g.fillStyle='white';g.fillRect(47,30,23,16)
+      }
+    }else{
+      g.lineJoin='round';g.lineWidth=10;g.strokeStyle='#cb2419';g.fillStyle='white'
+      g.beginPath();g.moveTo(64,8);g.lineTo(121,113);g.lineTo(7,113);g.closePath();g.fill();g.stroke()
+      g.strokeStyle='#161619';g.beginPath();g.moveTo(64,98);g.quadraticCurveTo(64,62,type==='left'?44:84,59);g.stroke()
+    }
+    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace
+    const face=new T.Mesh(new T.PlaneGeometry(1.12,1.12),new T.MeshLambertMaterial({map:tex,alphaTest:.5,emissiveMap:tex,emissive:0x888888}))
+    face.position.set(0,2.37,.05);group.add(face)
+    part(group,0,1.1,0,.07,2.2,.07,0x959698)
+    return group
+  }
+  const bus=marker('bus'),fuel=marker('fuel'),left=marker('left'),right=marker('right')
   let station, previous
   const nearby=new T.Group()
   scene.add(nearby)
@@ -33,25 +94,6 @@ function roadside(T,scene,road){
     ready(asset)
     previous=undefined
   },undefined,()=>{ /* Older servers may not serve the optional scenery. */ })
-  load('psx_road_signs',asset=>{
-    const groups=asset.getObjectByName('RootNode').children
-    for(const group of groups){
-      const sign=new T.Group()
-      const origin=new T.Box3().setFromObject(group).getCenter(new T.Vector3())
-      group.traverse(mesh=>{
-        if(!mesh.isMesh)return
-        const part=mesh.clone()
-        part.applyMatrix4(mesh.parent.matrixWorld)
-        part.position.x-=origin.x
-        part.material=new T.MeshLambertMaterial({map:mesh.material.map,side:T.DoubleSide,
-          emissiveMap:mesh.material.map,emissive:0xffffff,
-          emissiveIntensity:mesh.material.name==='Material'||mesh.material.name==='Material.002' ? .08 : .6})
-        sign.add(part)
-      })
-      sign.scale.setScalar(.78)
-      signs.push(sign)
-    }
-  })
   load('lowpoly_gas_station',asset=>{
     station=new T.Group()
     const materials=new Map()
@@ -75,6 +117,12 @@ function roadside(T,scene,road){
     const lamp=new T.Mesh(new T.BoxGeometry(9,.08,.28),new T.MeshBasicMaterial({color:0xffd49d}))
     lamp.position.set(8,4,-6.8)
     station.add(lamp)
+    for(const z of [-20,20]){
+      part(station,3,4,z,.28,8,.28,0x484441)
+      part(station,2,8,z,2.4,.15,.25,0x484441)
+      const bulb=new T.Mesh(new T.BoxGeometry(1,.24,.55),new T.MeshBasicMaterial({color:0xffe6ad}))
+      bulb.position.set(1,7.88,z);station.add(bulb)
+    }
     station.scale.setScalar(.65)
   })
   const heading=d=>Math.atan((road(d-3)-road(d+3))/6)
@@ -83,28 +131,56 @@ function roadside(T,scene,road){
     const object=template.clone()
     object.position.set(road(d)+offset,0,-d)
     object.rotation.y=yaw
-    nearby.add(object)
+    nearby.add(object);return object
+  }
+  const signs=scene.userData.roadSigns=[]
+  function sign(template,d,side,x){
+    if(signs.some(a=>a.side===side&&Math.abs(a.d-d)<(a.template===template?145:48)))return
+    const object=put(template,d,side*x,heading(d)+(side<0?Math.PI:0))
+    signs.push({template,d,side,object})
+    if(d<previous*48-95||d>previous*48+260)nearby.remove(object)
   }
   return d=>{
     const chunk=Math.floor(d/48)
     if(chunk===previous)return
     previous=chunk
-    nearby.clear()
+    signs.length=0;nearby.clear();scene.userData.pumps=null;scene.userData.stopLamp=null
     const from=chunk*48-95,to=chunk*48+260
     for(let k=Math.floor(from/period);k<=Math.floor(to/period);k++){
       for(const [at,side] of stations){
         const center=at+k*period
-        if(center<from||center>to)continue
-        put(station,center,side*19,heading(center)+(side===1?Math.PI:0))
-        put(signs[1],center-32,side*6.35,heading(center-32)+(side===1?0:Math.PI))
-        put(signs[0],center+11,side*8.15,heading(center)+side*Math.PI/2)
+        if(center<from-110||center>to+110)continue
+        scene.userData.pumps=put(station,center,side*19,heading(center)+(side===1?Math.PI:0))
+        for(const dir of [1,-1])sign(fuel,center-dir*64,dir,5.87)
       }
     }
-    for(let k=Math.ceil((from-35)/180);k<=(to-35)/180;k++){
-      const at=k*180+35
-      if(serviceSide(at))continue
-      const side=k%2===0?1:-1
-      put(signs[k%3===0?2:1],at,side*6.2,heading(at)+(side===1?0:Math.PI))
+    for(let k=Math.floor(from/1250)-1;k<=Math.ceil(to/1250);k++){
+      const at=stopAt(k),side=stopSide(at)
+      if(!side||at<from-55||at>to+55)continue
+      const yaw=heading(at)+(side<0?Math.PI:0)
+      const stop=put(shelter,at,side*8.15,yaw)
+      scene.userData.stopLamp=stop
+      sign(bus,at-side*3,side,6.2)
+    }
+    // Warn of the strongest bend in each sector, from both approaches.
+    for(let k=Math.floor((from-250)/210);k<=Math.floor((to+80)/210);k++){
+      let bend=0,peak=0
+      for(let d=k*210;d<(k+1)*210;d+=5){
+        const curve=heading(d-9)-heading(d+9)
+        if(Math.abs(curve)>Math.abs(peak)){peak=curve;bend=d}
+      }
+      if(Math.abs(peak)<.21)continue
+      // Only local peaks qualify, including across sector boundaries.
+      let strongest=true
+      for(let d=bend-100;d<=bend+100;d+=5){
+        if(Math.abs(heading(d-9)-heading(d+9))>Math.abs(peak)){strongest=false;break}
+      }
+      if(!strongest)continue
+      for(const dir of [1,-1]){
+        const at=bend-dir*72
+        if(serviceLocation(at)||stopSide(at)||serviceLocation(at+dir*60))continue
+        sign(peak*dir>0?right:left,at,dir,5.94)
+      }
     }
   }
 }
@@ -163,6 +239,28 @@ function winterMap(T){
 export function track(T,scene,road){
   const scenery=roadside(T,scene,road)
   const mat=new T.MeshLambertMaterial({color:0xdedbeb,map:winterMap(T),vertexColors:true});
+  // Evaluate the silhouette on the snow mesh itself, including sloping banks.
+  const posts=scene.userData.signProjections=Array.from({length:3},()=>new T.Vector4(0,0,0,0))
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.signPosts={value:posts}
+    shader.vertexShader='varying vec2 snowXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n snowXZ=position.xz;')
+    shader.fragmentShader='varying vec2 snowXZ;uniform vec4 signPosts[3];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      for(int i=0;i<3;i++){
+        vec4 post=signPosts[i];
+        vec2 delta=snowXZ-post.xy;
+        if(abs(delta.x)>8. || abs(delta.y)>8.)continue;
+        float len=length(post.zw);
+        if(len<.02)continue;
+        vec2 axis=post.zw/len;
+        float along=dot(delta,axis);
+        float across=abs(dot(delta,vec2(axis.y,-axis.x)));
+        float shaft=(1.-smoothstep(.025,.12,across))*smoothstep(-.05,.03,along)*(1.-smoothstep(.8*len,len,along));
+        float plate=1.-smoothstep(.27,.58,length(vec2(across,(along-len)*.84)));
+        outgoingLight*=1.-.45*max(shaft,plate)*smoothstep(0.,1.4,len);
+      }
+      #include <opaque_fragment>`)
+  }
   const half=[.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,5.8,6,6.21,6.44,6.72,7.07,7.45,7.9,8.5,9.3,11,14,19,29,60,130];
   const xs=[...half.map(x=>-x).reverse(),0,...half];
   const cols=xs.length,rows=65,length=32;
@@ -185,11 +283,12 @@ export function track(T,scene,road){
     const geo=slot.geo,{position,color,uv}=geo.attributes;
     for(let r=0;r<rows;r++){
       const d=k*length+r*.5,center=road(d);
-      const service=serviceSide(d)
+      const service=serviceSide(d)||stopSide(d)
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
-        const y=ground(d,x);
+        const y=ground(d,x,service);
         let shade=1;
+        if(!service&&a>3.65&&a<=5.5)shade+=(a-3.65)/1.85*.14
         if(a>5.5&&Math.sign(x)!==service){
           const t=d+Math.sign(x)*17;
           const edge=Math.min(1,(a-5.5)/.83);

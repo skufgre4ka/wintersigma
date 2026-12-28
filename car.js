@@ -166,10 +166,10 @@ export function wheels(T,root,half,axle,radius,style,travel){
     const edge=new T.Mesh(archGeo,archMat);edge.position.set(sign*(half-.002),radius,axle*end);root.add(edge);
     const inner=new T.Mesh(innerGeo,archMat);inner.position.set(sign*(half-.305),radius,axle*end);root.add(inner);
   }
-  return (distance,steering=0,lock=false)=>{
+  return (distance,steering=0,lock=false,extra=0)=>{
     for(const {steer,spin,front} of pivots){
       if(front)steer.rotation.y=travel*steering*.49;
-      if(front||!lock)spin.rotation.x=(spin.rotation.x+travel*distance/radius)%(Math.PI*2);
+      if(front||!lock)spin.rotation.x=(spin.rotation.x+travel*(distance+(front?0:extra))/radius)%(Math.PI*2);
     }
   };
 }
@@ -362,7 +362,7 @@ export function car(T, scene){
   let next=0,budget=0,frontShare=0,frontSide=1,rearSide=1,live=0;
   let replacement
   function update(s,dt,visible,brake){
-    if(!replacement)roll(s.v*dt*(s.gear===-1?-1:1),s.steer,!!s.hand);
+    if(!replacement)roll(s.v*dt*(s.direction||1),s.steer,!!s.hand,(s.snowSpin||0)*dt*(s.direction||1));
     // Out of the scene, its hundreds of parts cost nothing per frame.
     if(root.visible!==visible||!visible===!!root.parent){
       root.visible=visible
@@ -381,7 +381,7 @@ export function car(T, scene){
     body.rotation.set(s.ride?.pitch??0,0,s.ride?.roll??0);
     if(!visible)return;
     lens.opacity=brake?1.26:.51;lamp.color.setScalar(brake?3.9:1.04);
-    const direction=s.gear===-1?-1:1;
+    const direction=s.direction||1;
     const speed=Math.min(1,s.v/18),slide=Math.min(1,Math.abs(s.slip)*2.1);
     const hand=s.handPressure??Number(!!s.hand);
     const spin=Math.min(1,Math.max(0,s.wheelSpin??0));
