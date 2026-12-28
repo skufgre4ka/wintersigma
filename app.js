@@ -22,6 +22,7 @@ import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js'
 import {marks} from './marks.js?v=2'
 import {warm} from './warm.js'
+import {filmGrain} from './grain.js'
 import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
@@ -126,9 +127,7 @@ function size(){
   $('snow').width=Math.round(w*view.width);$('snow').height=Math.round(h*view.height)
 }
 onresize=size;size()
-const grain=$('grain');grain.width=900;grain.height=500
-let g=grain.getContext('2d'),im=g.createImageData(900,500)
-for(let j=0;j<im.data.length;j+=4){im.data[j]=im.data[j+1]=im.data[j+2]=Math.random()*255;im.data[j+3]=255}g.putImageData(im,0,0)
+const grain=filmGrain($('grain'))
 function change(){s.yaw-=s.slip;s.slip=0;s.slipRate=0;mode.blur()}
 mode.onchange=change;weather.onchange=()=>{weather.blur();untilWeather=0}
 let automatic=1,untilWeather=0
@@ -269,7 +268,7 @@ draw(look,third?null:drops,s.ride,condensation,view)
 scene.matrixWorldAutoUpdate=true
 if(!launch.open)updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1
-animateCabin(dt,input)
+animateCabin(dt,input);grain(dt)
 wipe=false
 $('speed').textContent=Math.round(s.v*3.6);$('dist').textContent=Math.round(s.d)+' м'
 $('angle').textContent=Math.abs(s.slip)>.04?Math.round(Math.abs(s.slip)*57.296)+'°':''
