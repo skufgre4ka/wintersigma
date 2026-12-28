@@ -1,4 +1,4 @@
-import {serviceSide,stopSide} from './track.js?v=4'
+import {bridge,kindAt,lakeAt,serviceSide,stopSide} from './route.js'
 // A fixed seed keeps the forest in place when road segments are recycled.
 function random(seed){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -81,11 +81,52 @@ function spruce(kind){
   }
   return c;
 }
+// A bare birch: a pale trunk with dark marks and frosted hanging twigs.
+function birch(){
+  const c=document.createElement('canvas')
+  c.width=448;c.height=1024
+  const g=c.getContext('2d'),r=random(90210)
+  g.lineCap='round'
+  const line=(x,y,u,v,size,color)=>{g.beginPath();g.strokeStyle=color;g.lineWidth=size;g.moveTo(x,y);g.lineTo(u,v);g.stroke()}
+  const axis=y=>224+22*Math.sin(y*.0042+.5)
+  function branch(x,y,angle,reach,size){
+    let a=angle,px=x,py=y
+    const steps=9
+    for(let i=0;i<steps;i++){
+      const nx=px+Math.sin(a)*reach/steps,ny=py-Math.cos(a)*reach/steps,w=size*(1-i/steps*.75)
+      line(px,py,nx,ny,w,'#5a4f48');line(px-1,py-1,nx-1,ny-1,w*.55,'#c3c4c4')
+      if(i>1)for(let q=0;q<3;q++){
+        // Twigs hang down under the frost.
+        let tx=nx,ty=ny,sway=(r()-.5)*1.2+Math.sign(angle)*.5
+        const long=30+r()*75
+        for(let j=0;j<5;j++){
+          const ux=tx+sway*long/9,uy=ty+long/5*(.35+j*.22)
+          line(tx,ty,ux,uy,3.4-j*.35,r()<.55?'#aeb5ba':'#6d625c');tx=ux;ty=uy;sway*=.7
+        }
+      }
+      px=nx;py=ny;a+=Math.sign(angle)*(.05+r()*.12)
+    }
+  }
+  for(let y=700;y>70;y-=15+r()*13){
+    const side=r()<.5?-1:1,t=(700-y)/630
+    branch(axis(y),y,side*(.55+r()*.5),(210-125*t)*(.6+r()*.5),11-6*t)
+  }
+  for(let y=1024;y>45;y-=6){
+    const w=5+22*(y/1024)
+    line(axis(y),y,axis(y-6),y-6,w,'#8f8d8a');line(axis(y)-w*.16,y,axis(y-6)-w*.16,y-6,w*.62,'#d5d5d1')
+  }
+  for(let i=0;i<120;i++){
+    const y=90+r()*934,w=(5+22*(y/1024))*.5,x=axis(y)+(r()*2-1)*w*.7
+    line(x,y,x+(r()-.5)*w*1.3,y+r()*2,2+r()*4*(y/1024),'#26221f')
+  }
+  return c
+}
+
 export function forest(T,scene,road){
   const rows=66, layers=5, spacing=4.2;
   const plane=new T.PlaneGeometry(1,1);
-  const batches=Array.from({length:4},(_,kind)=>{
-    const map=new T.CanvasTexture(spruce(kind));
+  const batches=Array.from({length:5},(_,kind)=>{
+    const map=new T.CanvasTexture(kind===4?birch():spruce(kind));
     map.colorSpace=T.SRGBColorSpace;
     const mesh=new T.InstancedMesh(plane,new T.MeshLambertMaterial({map,alphaTest:.32}),rows*layers*2);
     mesh.frustumCulled=false;
@@ -107,12 +148,33 @@ export function forest(T,scene,road){
       for(let j=first;j<first+rows;j++){
         const r=random(Math.imul(j+413,203573179));
         for(const side of [-1,1])for(let n=0;n<layers;n++){
-          const d=(j+r())*spacing,x=road(d)+side*(9+n*4.6+r()*3.2);
-          const kind=Math.floor(r()*4);
-          const b=batches[kind];
-          const h=n===0&&kind<2?5+9*r():11+11*r();
-          const w=h*(.34+.16*r());
-          if((serviceSide(d)||stopSide(d))===side)continue
+          const d=(j+r())*spacing,u=r();
+          let kind=Math.floor(r()*4),away=9+n*4.6+u*3.2,grown=1;
+          let h=n===0&&kind<2?5+9*r():11+11*r(),w=h*(.34+.16*r());
+          const pick=r(),place=kindAt(d+36*(r()-.5));
+          if((serviceSide(d)||stopSide(d))===side||bridge(d)<37)continue
+          if(place==='field'){
+            // An open field with the forest edge far behind it.
+            if(n===0&&pick<.12){away=13+u*20;grown=.38}
+            else if(pick<.15)continue
+            else away=48+n*9+u*13;
+          }else if(place==='village'){
+            if(n<2){if(pick<.86)continue;away=25+u*8;if(pick>.94)kind=4}
+            else away=30+n*5+u*5;
+          }else if(place==='town'){
+            if(n===0&&pick<.3){away=11.6+u;grown=.42;kind=4}
+            else if(n<3)continue
+            else away=86+n*5+u*8;
+          }else if(place==='birch'&&pick<.8)kind=4;
+          const water=lakeAt(d);
+          if(water&&water.side===side&&water.depth>.02){
+            // A few pines on the shore, the rest across the lake.
+            if(n===0&&pick<.16){away=8.6+u*1.2;grown=.6}
+            else if(n===0)continue
+            else away=121+u*14;
+          }
+          h*=grown;w*=grown;
+          const x=road(d)+side*away,b=batches[kind];
           b.mesh.setColorAt(b.trees.length,color.setScalar((.54+.46*r())*(1-.11*n)));
           b.trees.push({x,d,w,h,phase:d*.23+x*.41,freq:1.1+9/h});
         }

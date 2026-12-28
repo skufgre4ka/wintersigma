@@ -14,21 +14,22 @@ import {step as b} from './rwd.js'
 import {step as drift} from './drift.js'
 import {score} from './score.js'
 import {wind} from './wind.js?v=3'
-import {track,serviceLocation} from './track.js?v=4'
-import {forest} from './forest.js?v=4'
-import {lighting} from './light.js?v=8'
-import {traffic} from './traffic.js?v=9'
+import {track} from './track.js?v=5'
+import {road,serviceLocation} from './route.js'
+import {forest} from './forest.js?v=5'
+import {lighting} from './light.js?v=9'
+import {traffic} from './traffic.js?v=10'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
-import {marks} from './marks.js?v=3'
+import {marks} from './marks.js?v=4'
 import {warm} from './warm.js'
 import {filmGrain} from './grain.js'
 import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
-const road=d=>13*Math.sin(d/59)+6*Math.sin(d/32)-3*Math.sin(d/17),heading=d=>Math.atan(road(d+.5)-road(d-.5))
+const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
 const draw=shaders(T,renderer,scene,camera)
 const dash=$('dash'),pine=dash.cloneNode()
@@ -108,13 +109,17 @@ for(const id of ['fm','deck','dial']){
 const reflect=mirrors(T,scene,renderer)
 const bonnet=hood(T,scene)
 const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
-for(const model of [updates[3].tree,updates[3].shards])warm(renderer,model,camera,scene).catch(console.error)
+// Scenery further down the road is prepared too, one kind of object at a time.
+;(async()=>{
+  for(const model of [updates[3].tree,updates[3].shards,...scene.children.filter(o=>o.isMesh)])await warm(renderer,model,camera,scene)
+})().catch(console.error)
 const blow=wind(T,scene)
 const imprint=marks(T,scene,road)
 let handTap=0,orbit=0
 let s,keys={},third=false,wipe=false,last=performance.now(),steer=0
 function reset(d=0){s={resetTraffic:true,d,x:road(d)+2.5,v:0,yaw:heading(d),slip:0,fuel:42};steer=0}
-reset();s.fuel=42
+// ?km=2.3 starts the drive further down the road.
+reset(1000*Math.max(0,+new URLSearchParams(location.search).get('km')||0));s.fuel=42
 const view={width:1,height:1,top:0}
 function size(){
   const w=innerWidth,h=innerHeight

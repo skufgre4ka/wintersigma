@@ -1,11 +1,11 @@
 import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=4';
 import {winterCoat} from './coat.js';
-import {ribbons} from './marks.js?v=3';
+import {ribbons} from './marks.js?v=4';
 import {plume} from './plume.js';
 import {roofTree} from './fir.js';
 import {touch,strike,coast} from './crash.js';
 import {debris} from './debris.js';
-import {ground,serviceSide} from './track.js?v=4';
+import {bridge,ground,railed,serviceSide} from './route.js';
 // Bulbs differ from car to car: tired, ordinary and cold white ones.
 const bulbs=[[0xffc27a,.74],[0xffe2b4,1],[0xffe8c4,1],[0xdfe9ff,1.12]];
 // Local +Z points toward the player. Batch bodywork and luminous trim separately.
@@ -462,6 +462,12 @@ export function traffic(T,scene,road){
           a.vx*=drag;a.vd*=drag;a.spin*=drag;
           if(over>1.1)a.x=road(a.d)+side*6.4;
         }
+        // A railing does not give way.
+        if(over>.15&&railed(a.d,side)){
+          a.x=road(a.d)+side*5.45;
+          if(a.vx*side>0)a.vx*=-.2;
+          a.vd*=Math.exp(-h*3);
+        }
       }
       a.lane=a.x-road(a.d);a.speed=Math.hypot(a.vx,a.vd);
       a.pedal=a.blow>2.4;
@@ -728,7 +734,7 @@ export function traffic(T,scene,road){
         a.g.userData.roll(distance,a.mode==='steer'?clamp(-a.pull/Math.max(4,a.speed**2)*6,-1,1):0,false);
       }
       a.lastLane=a.lane;
-      const rise=serviceSide(a.d)===Math.sign(a.lane)?0:.3*T.MathUtils.smoothstep(Math.abs(a.lane),5,6.4);
+      const rise=serviceSide(a.d)===Math.sign(a.lane)||bridge(a.d)<24||railed(a.d,Math.sign(a.lane))?0:.3*T.MathUtils.smoothstep(Math.abs(a.lane),5,6.4);
       a.g.position.set(road(a.d)+a.lane,rise,-a.d);
       a.g.rotation.y=Math.PI-a.heading;
       lean(a,dt,a.pull);

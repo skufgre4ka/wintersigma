@@ -1,4 +1,4 @@
-import {serviceSide} from './track.js?v=4'
+import {lit,serviceSide} from './route.js'
 // Winter sodium lamps and switchable headlights. All light slots are recycled.
 export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
@@ -98,7 +98,7 @@ export function lighting(T,scene,road) {
     m.scale.set((w+Math.abs(sx*cs-sz*sn))*1.28,1,(b+Math.abs(sz*cs+sx*sn))*1.15)
     m.material.opacity=.31+.43*total/(1+total)
   }
-  let first=NaN,lastWeather=-1,lastBeam;
+  let ambient=.23,first=NaN,lastWeather=-1,lastBeam;
   const cabinLight=new T.Color()
   const cabinLamps=[...slots,...local].map(()=>({across:0,ahead:0,strength:0,warm:false}))
   return (s,weather=1,highBeam=false,fleet=[])=>{
@@ -116,7 +116,6 @@ export function lighting(T,scene,road) {
       const haze=[.65,1,1.42,1.65][weather]??1;
       for(const beam of beams){
         beam.distance=highBeam?130-20*haze:68-13*haze;
-        beam.intensity=highBeam?52:20;
         beam.angle=highBeam?.31:.47;
         beam.penumbra=highBeam?.55:.73;
         beam.userData.glow=highBeam?1:.68;
@@ -126,19 +125,22 @@ export function lighting(T,scene,road) {
     const start=Math.floor((s.d+10)/spacing)-1;
     if(start!==first || weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
-      sky.intensity=.17+.06*haze;
+      ambient=.17+.06*haze;
       for(let j=0;j<count;j++){
         const k=start+j,d=k*spacing+10,z=-d;
         const side=-serviceSide(d)||(k%4===3?-1:1);
         const x=road(d)+7.25*side,lx=x-3.15*side;
         const slot=slots[j],warm=k%3!==2;
         slot.fault=(k%20+20)%20===7
-        slot.power=1
+        slot.on=lit(d)
+        slot.power=+slot.on
+        slot.halo.visible=slot.on
+        const thick=slot.on?1:0
         slot.color.setHex(warm?0xffb051:0xc2d7ff);
-        box(pole,j*3,x,3.8,z,.18,7.6,.18);
-        box(pole,j*3+1,x-1.6*side,7.48,z,3.25,.11,.11);
-        box(pole,j*3+2,lx,7.42,z,.94,.18,.43);
-        box(bulb,j,lx,7.27,z,1,1,1);
+        box(pole,j*3,x,3.8,z,.18*thick,7.6*thick,.18*thick);
+        box(pole,j*3+1,x-1.6*side,7.48,z,3.25*thick,.11*thick,.11*thick);
+        box(pole,j*3+2,lx,7.42,z,.94*thick,.18*thick,.43*thick);
+        box(bulb,j,lx,7.27,z,thick,thick,thick);
         bulb.setColorAt(j,new T.Color(warm?0xffedb2:0xecf5ff));
         slot.halo.position.set(lx,7.22,z+.24);
         slot.halo.material.color.copy(slot.color);
@@ -149,6 +151,12 @@ export function lighting(T,scene,road) {
       first=start;
       lastWeather=weather;
     }
+    // Away from streetlights the eye adapts: headlights and sky look brighter.
+    let near=0
+    for(const slot of slots)if(slot.on)near=Math.max(near,1-T.MathUtils.smoothstep(Math.abs(slot.halo.position.z+s.d),25,85))
+    const dark=1-near
+    sky.intensity=ambient*(1+.75*dark)
+    for(const beam of beams)beam.intensity=(highBeam?52:20)*(1+.9*dark)
     const pumps=scene.userData.pumps,stop=scene.userData.stopLamp
     for(let i=0;i<2;i++){
       const light=local[i],base=pumps||(!i&&stop)
@@ -161,7 +169,7 @@ export function lighting(T,scene,road) {
     }
     for(let j=0;j<count;j++){
       const slot=slots[j]
-      if(!slot.fault)continue
+      if(!slot.fault||!slot.on)continue
       const t=((s.time||0)+(start+j)*1.71+100000)%8.4
       const dip=(center,width)=>Math.exp(-(((t-center)/width)**2))
       slot.power=1-.86*dip(.42,.09)-.66*dip(.73,.065)-.75*dip(1.03,.15)

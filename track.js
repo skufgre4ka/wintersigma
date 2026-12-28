@@ -1,42 +1,6 @@
 import {GLTFLoader} from './GLTFLoader.js'
-
-// The road streams indefinitely. Only the nearby stretch has live scenery.
-const period=30000
-const stations=[[84,-1],[4150,1],[8750,-1],[13360,1],[17600,-1],[23100,-1],[27400,1]]
-export function serviceLocation(d){
-  const lap=Math.floor(d/period)
-  let best=null,delta=Infinity
-  for(let k=lap-1;k<=lap+1;k++)for(const [at,side] of stations){
-    const center=k*period+at,gap=Math.abs(center-d)
-    if(gap<delta){delta=gap;best={d:center,side}}
-  }
-  return delta<36?best:null
-}
-export function serviceSide(d){
-  const place=serviceLocation(d)
-  return place&&Math.abs(place.d-d)<31?place.side:0
-}
-
-function stopAt(k){return k*1250+360+Math.round(126*Math.sin(k*2.7))}
-export function stopSide(d){
-  const k=Math.round((d-360)/1250),at=stopAt(k)
-  return Math.abs(d-at)<10&&!serviceLocation(at)?(k%2?-1:1):0
-}
-
-// Height of the snow at an offset from the centre of the road: loose powder
-// on the shoulders, then the bank. Forecourts and bus stops are cleared.
-export function ground(d,x,service=serviceSide(d)||stopSide(d)){
-  const a=Math.abs(x)
-  if(a<=5.5)return !service&&a>3.65?.026*(a-3.65)/1.85*(1+.45*Math.sin(d*3+x*7)):0
-  if(Math.sign(x)===service)return 0
-  const t=d+Math.sign(x)*17;
-  const crest=6.9+.18*Math.sin(t*.73)+.11*Math.sin(t*1.55);
-  const height=.78+.23*Math.sin(t*.32)+.14*Math.sin(t*1.07)+.08*Math.sin(t*2.7+x*3);
-  const edge=Math.min(1,(a-5.5)/.83);
-  const flank=(a-crest)/(a<crest?.72:1.04);
-  const ridge=Math.exp(-flank*flank);
-  return edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
-}
+import {bridge,ground,period,railed,serviceLocation,serviceSide,stations,stopAt,stopSide} from './route.js'
+import {scenery as countryside} from './scenery.js'
 
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
@@ -87,6 +51,7 @@ function roadside(T,scene,road){
   }
   const bus=marker('bus'),fuel=marker('fuel'),left=marker('left'),right=marker('right')
   let station, previous
+  const places=countryside(T,scene)
   const nearby=new T.Group()
   scene.add(nearby)
   const load=(name,ready)=>loader.load('./'+name+'.glb',({scene:asset})=>{
@@ -140,10 +105,12 @@ function roadside(T,scene,road){
     signs.push({template,d,side,object})
     if(d<previous*48-95||d>previous*48+260)nearby.remove(object)
   }
-  return d=>{
+  return (d,s)=>{
+    places.tick(s)
     const chunk=Math.floor(d/48)
     if(chunk===previous)return
     previous=chunk
+    places.fill(chunk*48+24)
     signs.length=0;nearby.clear();scene.userData.pumps=null;scene.userData.stopLamp=null
     const from=chunk*48-95,to=chunk*48+260
     for(let k=Math.floor(from/period);k<=Math.floor(to/period);k++){
@@ -178,7 +145,7 @@ function roadside(T,scene,road){
       if(!strongest)continue
       for(const dir of [1,-1]){
         const at=bend-dir*72
-        if(serviceLocation(at)||stopSide(at)||serviceLocation(at+dir*60))continue
+        if(serviceLocation(at)||stopSide(at)||serviceLocation(at+dir*60)||bridge(at)<38||railed(at,dir))continue
         sign(peak*dir>0?right:left,at,dir,5.94)
       }
     }
@@ -261,7 +228,7 @@ export function track(T,scene,road){
       }
       #include <opaque_fragment>`)
   }
-  const half=[.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,5.8,6,6.21,6.44,6.72,7.07,7.45,7.9,8.5,9.3,11,14,19,29,60,130];
+  const half=[.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,5.8,6,6.21,6.44,6.72,7.07,7.45,7.9,8.5,9.3,11,14,19,29,60,95,130];
   const xs=[...half.map(x=>-x).reverse(),0,...half];
   const cols=xs.length,rows=65,length=32;
   const index=[];
@@ -294,6 +261,7 @@ export function track(T,scene,road){
           const edge=Math.min(1,(a-5.5)/.83);
           shade=1-edge*(.025+.085*Math.sin(t*.72+x*2)+.05*Math.cos(t*2.5-x*4)+.27*Math.min(1,Math.max(0,(a-7)/3)));
         }
+        if(y<-.2)shade*=Math.max(.5,1+y*.11)
         position.setXYZ(p,center+x,y,-d);
         color.setXYZ(p,shade,shade,shade);
         uv.setXY(p,.5+Math.sign(x)*Math.min(a,7.98)/16,d/24);
@@ -305,7 +273,7 @@ export function track(T,scene,road){
   }
   let prev;
   return s=>{
-    scenery(s.d)
+    scenery(s.d,s)
     const start=Math.floor((s.d-42)/length);
     if(start===prev)return;
     for(let k=start;k<start+slots.length;k++){

@@ -1,4 +1,4 @@
-import {ground} from './track.js?v=4';
+import {ground} from './route.js';
 
 // Fresh tire marks. Every wheel lays a ribbon of quads into a ring buffer.
 // The ribbon scales the snow underneath instead of covering it, so it needs
