@@ -1,5 +1,5 @@
 import {GLTFLoader} from './GLTFLoader.js'
-import {createSteering} from './steering.js'
+import {createSteering} from './steering.js?v=3'
 // Keep the amber and reversing sections dark when the red brake lamps light up.
 function installLamps(T,model){
   const rear=model.getObjectByName('Object_4').material

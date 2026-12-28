@@ -36,7 +36,7 @@ export function gearbox(){
     const tag=document.createElement('strong');tag.dataset.g=g;tag.textContent=label(g)
     place(tag,...position(g));gate.insertBefore(tag,knob)
   }
-  let manual=false,gear=1,shift=0,lock=0,throttle=0,elapsed=0,speed=0,rpm=890,drag=null,warning=0
+  let rolling=1,manual=false,gear=1,shift=0,lock=0,throttle=0,elapsed=0,speed=0,rpm=890,drag=null,warning=0
   function message(text){hint.textContent=text;warning=1.6}
   function show(){
     menu.textContent=manual?'G · МКПП':'G · Авто'
@@ -48,12 +48,12 @@ export function gearbox(){
     drag=null;gate.classList.remove('drag');show()
   }
   function select(g){
-    if((gear===-1)!==(g===-1)&&speed>.25){message('Сначала остановитесь');return}
+    if(g && rolling!==Math.sign(g)&&speed>.25){message('Сначала остановитесь');return}
     if(g!==gear){gear=g;shift=.21;lock=.44;warning=0}
   }
   menu.onclick=()=>{
     menu.blur()
-    if(gear===-1&&speed>.25){message('Сначала остановитесь');return}
+    if(rolling<0&&speed>.25){message('Сначала остановитесь');return}
     manual=!manual
     if(!manual){
       gear=1;while(gear<5&&shaft(speed)*ratio(gear)>5300)gear++
@@ -103,12 +103,32 @@ export function gearbox(){
   addEventListener('blur',stopDrag)
   show()
   return (s,input,dt,third)=>{
+    // A direction request first brakes the rolling car, even in neutral.
+    if(!manual){
+      let reverse=s.direction===-1
+      if(!reverse && gear<0)gear=1
+      const request=reverse?input.gas:input.brake
+      s.reverseHold=request && !input.hand && s.v<.08
+        ? (s.reverseHold||0)+dt : 0
+      if(s.reverseHold>.32){
+        reverse=!reverse;s.reverseHold=0;s.v=0
+        gear=reverse?-1:1;shift=.15;lock=.3
+      }
+      if(reverse)[input.gas,input.brake]=[input.brake,input.gas]
+      if(reverse)gear=-1
+    }
+    const sign=gear<0?-1:gear>0?1:(s.direction||1)
+    if(sign!==(s.direction||1)){
+      s.v=s.slip=s.slipRate=s.courseRate=0
+      throttle=0
+    }
+    rolling=s.direction=sign
     const prior=speed;speed=s.v
     elapsed+=dt;warning=Math.max(0,warning-dt)
     throttle+=(input.gas-throttle)*(-Math.expm1(-dt*13))
     const spin=throttle*Math.min(1,Math.abs(s.slip)*1.8)
     lock=Math.max(0,lock-dt);shift=Math.max(0,shift-dt)
-    if(!manual){
+    if(!manual && gear>0){
       const coupled=shaft(speed)*ratio(gear)
       if(Math.abs(speed-prior)>7||speed<.5){
         gear=1;while(gear<5&&shaft(speed)*ratio(gear)>5500)gear++

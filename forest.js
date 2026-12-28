@@ -1,4 +1,4 @@
-import {serviceSide} from './track.js'
+import {serviceSide,stopSide} from './track.js?v=3'
 // A fixed seed keeps the forest in place when road segments are recycled.
 function random(seed){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -112,7 +112,7 @@ export function forest(T,scene,road){
           const b=batches[kind];
           const h=n===0&&kind<2?5+9*r():11+11*r();
           const w=h*(.34+.16*r());
-          if(serviceSide(d)===side)continue
+          if((serviceSide(d)||stopSide(d))===side)continue
           b.mesh.setColorAt(b.trees.length,color.setScalar((.54+.46*r())*(1-.11*n)));
           b.trees.push({x,d,w,h,phase:d*.23+x*.41,freq:1.1+9/h});
         }

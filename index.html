@@ -1,26 +1,51 @@
-<!doctype html><html lang="ru"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Семёрка · Зимник</title>
+<!doctype html><html lang="ru"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,"><title>Семёрка · Зимник</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101014;color:#fff;font:15px system-ui;overflow:hidden}canvas,img,#grain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#grain{opacity:.075}header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;gap:12px;text-shadow:0 2px 6px black}header{top:3%;font-weight:600}footer{bottom:4%}b{color:#ffb265;letter-spacing:2px}button,select,input{font:inherit;background:#141519ce;color:white;border:1px solid #fff3;border-radius:8px;padding:8px 12px;cursor:pointer}button:hover,select:hover{border-color:#ffb265}#speed{font-size:52px;font-weight:300}#panel{position:fixed;right:4%;top:12%;width:min(360px,92vw);background:#111216f5;border:1px solid #ffffff25;padding:20px;border-radius:15px;line-height:1.75;max-height:82vh;overflow:auto}input{width:53%}small{color:#cbc9c4}#msg{margin-left:auto}#hint{position:fixed;bottom:1%;right:4%;font-size:12px}#angle{color:#ffb265;font-size:23px}#touch{display:none} @media(pointer:coarse){#touch{position:fixed;bottom:2%;left:3%;right:3%;display:flex;gap:8px;touch-action:none}footer{bottom:16%}#touch button{padding:15px;touch-action:none}}@media(max-width:850px){header{gap:4px;font-size:12px}header b,#hint{display:none}button,select{padding:5px}}
-header{flex-wrap:wrap}#msg{max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} @media(max-width:1100px){header b{display:none}header{font-size:12px;gap:5px}header select,header button{padding:5px}}@media(max-width:1400px){header{font-size:13px;gap:6px}header b{display:none}header select,header button{padding:6px}}#levels{position:fixed;right:4%;top:12%;z-index:6;background:#111214f5;border:1px solid #fff3;border-radius:12px;padding:17px;width:min(320px,91vw);font-size:14px}#levels label{display:grid;grid-template-columns:1fr 39% 45px;align-items:center;margin:15px 0 5px}#levels input{width:100%;accent-color:#ffae63}#levels output{text-align:right;font-variant-numeric:tabular-nums;color:#ffb265}#levels button{margin-top:14px;width:100%}#gear{border:1px solid #ffb2649c;border-radius:50%;padding:5px;width:33px;text-align:center} @media(max-width:750px){#levels{top:26%}}#autoWipe[aria-pressed=true]{color:#ffbf7c;border-color:#976536}header{gap:6px}header select,header button{padding:6px 8px} @media(max-width:1550px){header b{display:none}header{font-size:12px;gap:4px}header button,header select{padding:5px}}</style>
-<canvas id="world"></canvas><canvas id="snow"></canvas><img id="dash" src="dash.png"><canvas id="grain"></canvas>
+*{box-sizing:border-box}body{margin:0;background:#101014;color:#fff;font:15px system-ui;overflow:hidden}canvas,img,#grain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#grain{opacity:.075}header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;gap:12px;text-shadow:0 2px 6px black}header{top:3%;font-weight:600}footer{bottom:4%}b{color:#ffb265;letter-spacing:2px}button,select,input{font:inherit;background:#141519ce;color:white;border:1px solid #fff3;border-radius:8px;padding:8px 12px;cursor:pointer}button:hover,select:hover{border-color:#ffb265}#speed{font-size:52px;font-weight:300}input{width:53%}small{color:#cbc9c4}#msg{margin-left:auto}#hint{position:fixed;bottom:1%;right:4%;font-size:12px}#angle{color:#ffb265;font-size:23px}@media(max-width:850px){header{gap:4px;font-size:12px}header b,#hint{display:none}button,select{padding:5px}}
+header{flex-wrap:wrap}#msg{max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} @media(max-width:1100px){header b{display:none}header{font-size:12px;gap:5px}header select,header button{padding:5px}}@media(max-width:1400px){header{font-size:13px;gap:6px}header b{display:none}header select,header button{padding:6px}}#levels{position:fixed;right:4%;top:12%;z-index:6;background:#111214f5;border:1px solid #fff3;border-radius:12px;padding:17px;width:min(320px,91vw);font-size:14px}#levels label{display:grid;grid-template-columns:1fr 39% 45px;align-items:center;margin:15px 0 5px}#levels input{width:100%;accent-color:#ffae63}#levels output{text-align:right;font-variant-numeric:tabular-nums;color:#ffb265}#levels button{margin-top:14px;width:100%}#gear{border:1px solid #ffb2649c;border-radius:50%;padding:5px;width:33px;text-align:center} @media(max-width:750px){#levels{top:26%}}#autoWipe[aria-pressed=true]{color:#ffbf7c;border-color:#976536}header{gap:6px}header select,header button{padding:6px 8px} @media(max-width:1550px){header b{display:none}header{font-size:12px;gap:4px}header button,header select{padding:5px}}</style><link rel="stylesheet" href="./start.css"><link rel="stylesheet" href="./mobile.css?v=2">
+<body class="setup"><canvas id="world"></canvas><canvas id="snow"></canvas><img id="dash" src="dash.png"><canvas id="grain"></canvas>
 <header><b>VII / ЗИМНИК</b><span id="dist"></span><span id="msg"></span>
 <select id="toy" aria-label="Игрушка на торпеде" title="Игрушка на торпеде">
 <option value="">Игрушка · Нет</option><option value="husky">Хаски</option>
 <option value="beagle">Бигль</option><option value="bernard">Сенбернар</option>
-<option value="dalmatian">Далматин</option><option value="ship">Корабль</option></select>
-<select id="mode"><option>1 · Аркада</option><option>2 · Задний привод</option><option>3 · Дрифт (тест)</option></select>
-<select id="surface" hidden aria-label="Покрытие"><option value="snow">Укатанный снег</option><option value="ice">Лёд</option><option value="slush">Каша</option></select>
-<select id="weather"><option>Ясно</option><option selected>Снег</option><option>Метель</option><option>Буран</option></select>
-<select id="air" aria-label="Ветер" onchange="this.blur()"><option>Ветер · Авто</option><option>Штиль</option><option>Умеренный</option><option>Сильный</option></select><select id="look" aria-label="Шейдер" onchange="this.blur()"><option>Оригинал</option><option>Янтарь</option><option>Полярная ночь</option><option>Нуар</option></select><button id="cam" title="C · Камера, Q/E · Обзор сбоку в режиме от третьего лица">C · Вид</button><button id="wipe" title="Один взмах">F · Щётки</button><button id="autoWipe" title="Shift + F · Автоматические дворники" aria-pressed="true">Авто ✓</button><button id="sound">Звук</button></header>
+<option value="dalmatian">Далматин</option><option value="ship">Кораблик</option></select>
+<select id="mode"><option>1 · Аркада</option><option>2 · Задний привод</option><option selected>3 · Дрифт</option></select>
+<select id="surface" aria-label="Покрытие"><option value="snow">Укатанный снег</option><option value="ice">Лёд</option><option value="slush">Каша</option></select>
+<select id="weather"><option>Ясно</option><option>Снег</option><option>Метель</option><option>Буран</option><option selected>Авто · Снег</option></select>
+<select id="air" aria-label="Ветер" onchange="this.blur()"><option>Ветер · Авто</option><option>Штиль</option><option>Умеренный</option><option>Сильный</option></select><select id="look" aria-label="Шейдер" onchange="this.blur()"><option>Оригинал</option><option selected>Янтарь</option><option>Полярная ночь</option><option>Нуар</option></select><button id="cam" title="C · Камера, Q/E · Обзор сбоку в режиме от третьего лица">C · Вид</button><button id="wipe" title="Один взмах">F · Щётки</button><button id="autoWipe" title="Shift + F · Автоматические дворники" aria-pressed="true">Авто ✓</button><button id="sound">Звук</button><button class="phone" id="tracks">Магнитола</button><button class="phone" id="heatPhone">Печка · I</button><button class="phone" id="recover">На дорогу</button></header>
 <section id="levels" hidden><b>ЗВУК ИГРЫ</b>
-<label>Двигатель<input name="motor" type="range" min="0" max="100" value="82"><output></output></label>
-<label>Дорога и ветер<input name="road" type="range" min="0" max="100" value="83"><output></output></label>
+<label>Двигатель<input name="motor" type="range" min="0" max="100" value="50"><output></output></label>
+<label>Дорога и ветер<input name="road" type="range" min="0" max="100" value="50"><output></output></label>
 <button id="quiet"></button></section>
 <footer><span id="gear" title="Передача">1</span><span id="speed">0</span>км/ч　<span id="angle"></span><span style="flex:1"></span><small id="hint">WASD · Ехать　 Пробел · Ручник　 O · Радио　 H · Скрыть</small></footer>
-<div id="touch"><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button><button style="margin-left:auto" data-k="Space">Ручник</button><button data-k="KeyS">Тормоз</button><button data-k="KeyW">Газ</button></div>
-<script type="module" src="app.js"></script>
-<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "e5b044eb9f0442e7bf9fb6722e94a5f4"}'></script><!-- End Cloudflare Web Analytics -->
-</html>
+<nav id="viewTools" aria-label="Экран">
+<button id="menuToggle" aria-label="Настройки" aria-expanded="false">☰</button>
+<button id="full" aria-label="На весь экран"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+<button id="minimal" aria-label="Скрыть интерфейс" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M3 3L21 21"/></svg></button>
+</nav>
+<div id="touch">
+<div id="wheel" role="slider" aria-label="Руль" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="51" fill="#12161d44" stroke="#15181eb0" stroke-width="14"/>
+<circle cx="60" cy="60" r="51" fill="none" stroke="#ffffffa8" stroke-width="6"/>
+<path d="M10 50L60 57L110 50M60 60V110" fill="none" stroke="#d4d7daae" stroke-width="9"/>
+<circle cx="60" cy="60" r="17" fill="#15191dc9" stroke="#ffffff9c" stroke-width="2"/>
+<path d="M53 9Q60 8 67 9M54 61L60 55L66 61" stroke="#ffb562" stroke-width="5" fill="none"/></svg></div>
+<div id="pedals">
+<button id="hand" data-action="hand">Ручник</button>
+<button id="brake" data-action="brake">Тормоз</button>
+<button id="gas" data-action="gas">Газ</button>
+</div></div>
+
+<section id="start" aria-label="Настройки заезда">
+ <div class="brand"><div><i></i> WINTER SIGMA</div><h1>ЗИМНИК</h1></div>
+ <div class="console">
+  <div class="tabs"><button data-tab="ride">Заезд</button><button data-tab="inside">Салон</button><button data-tab="audioPane">Звук</button></div>
+  <div class="pages"><div id="ride"></div><div id="inside" hidden></div><div id="audioPane" hidden></div></div>
+  <div class="actions"><button id="arrange">Расположение кнопок</button><button id="go">Начать заезд　→</button></div>
+ </div>
+</section>
+<div id="layoutBar" hidden><span>Перетаскивайте кнопки</span><button id="defaults">Сбросить</button><button id="cancelEdit">Отмена</button><button id="saveEdit">Готово</button></div>
+<script type="module" src="app.js?v=pages48"></script></html>
+
 
 
 

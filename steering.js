@@ -53,7 +53,7 @@ export function createSteering(T, model) {
   }
 
   return (s, dt) => {
-    const direction = s.gear === -1 ? -1 : 1
+    const direction = s.direction || 1
     // The physics reverses rack input in reverse gear. The real wheels still
     // turn toward the driver's input, with the GLB facing its local +Z axis.
     const rack = s.rack == null ? s.steer ?? 0 : s.rack * direction
@@ -64,7 +64,7 @@ export function createSteering(T, model) {
     for (const { pivot, spin, front, radius } of wheels) {
       if (front) pivot.rotation.y = -delta
       const rolling = front ? 1 : 1 - lock
-      spin.rotation.x = (spin.rotation.x + direction * s.v * dt * rolling / radius) % (2 * Math.PI)
+      spin.rotation.x = (spin.rotation.x + direction * (s.v + (front ? 0 : s.snowSpin || 0)) * dt * rolling / radius) % (2 * Math.PI)
     }
     return delta * 1.25
   }
