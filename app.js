@@ -1,7 +1,7 @@
 import {startMenu} from './start.js'
 import {gearbox} from './gearbox.js?v=2'
 import {mobile} from './mobile.js?v=2'
-import {sound} from './sound.js?v=5'
+import {sound} from './sound.js?v=6'
 import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
 import {shaders} from './shaders.js?v=6'
@@ -16,11 +16,11 @@ import {wind} from './wind.js?v=3'
 import {track,serviceLocation} from './track.js?v=4'
 import {forest} from './forest.js?v=4'
 import {lighting} from './light.js?v=8'
-import {traffic} from './traffic.js?v=6'
+import {traffic} from './traffic.js?v=7'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
-import {marks} from './marks.js?v=2'
+import {marks} from './marks.js?v=3'
 import {warm} from './warm.js'
 import {filmGrain} from './grain.js'
 import {glass,drops,condensation} from './glass.js?v=19'
@@ -107,6 +107,7 @@ for(const id of ['fm','deck','dial']){
 const reflect=mirrors(T,scene,renderer)
 const bonnet=hood(T,scene)
 const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
+warm(renderer,updates[3].tree,camera,scene).catch(console.error)
 const blow=wind(T,scene)
 const imprint=marks(T,scene,road)
 let handTap=0,orbit=0
@@ -237,7 +238,7 @@ if(Math.abs(dx)>edge){hit=true;s.x=road(s.d)+Math.sign(dx)*edge;s.v*=Math.exp(-2
 suspension(s,h,previousSpeed,direction)
 }
 scene.fog.density=.012
-hit=updates[3](s,dt,oldD,oldX)||hit
+hit=updates[3](s,dt,oldD,oldX,snow)||hit
 score(s,dt,hit)
 s.fuel=Math.max(0,s.fuel-Math.abs(s.v)*dt*(.000035+(input.gas ? .000065 : 0)))
 const atPump=station&&Math.abs(station.d-s.d)<15&&Math.abs(stationOffset-station.side*19)<8&&s.v<1.2

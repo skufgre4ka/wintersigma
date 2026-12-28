@@ -1,4 +1,10 @@
 import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=4';
+import {winterCoat} from './coat.js';
+import {ribbons} from './marks.js?v=3';
+import {plume} from './plume.js';
+import {roofTree} from './fir.js';
+// Bulbs differ from car to car: tired, ordinary and cold white ones.
+const bulbs=[[0xffc27a,.74],[0xffe2b4,1],[0xffe8c4,1],[0xdfe9ff,1.12]];
 // Local +Z points toward the player. Batch bodywork and luminous trim separately.
 export function traffic(T,scene,road){
   const paint=new T.MeshPhongMaterial({vertexColors:true,shininess:62,specular:0x57524d,envMap:winterSky(T),reflectivity:.092,combine:T.MixOperation});
@@ -42,13 +48,20 @@ export function traffic(T,scene,road){
   const pool=new T.MeshBasicMaterial({map:tex,color:0xffdfa6,blending:T.AdditiveBlending,transparent:true,opacity:.48,depthWrite:false});
   const poolGeo=new T.PlaneGeometry(6.6,17).rotateX(-Math.PI/2);
   function build(type,body){
-    const g=new T.Group(),van=type===2,wagon=type===1,suv=type===3;
-    const headlights=g.userData.headlights={lens:lensMat.clone(),glow:glow.clone(),pool:pool.clone()}
+    const g=new T.Group(),shell=new T.Group(),van=type===2,wagon=type===1,suv=type===3;
+    const headlights=g.userData.headlights={lens:lensMat.clone(),dead:lensMat.clone(),glow:glow.clone(),pool:pool.clone(),tint:new T.Color(),power:1}
+    headlights.dead.color.setScalar(.13);
+    const tails=g.userData.tails={lamp:new T.MeshBasicMaterial({toneMapped:false}),glow:glow.clone(),pool:pool.clone()};
+    tails.glow.color.setHex(0xff2412);tails.pool.color.setHex(0xff2010);tails.halos=[]
     const dark=0x141519,glass=0x22303a,trim=0x969da4,snow=0xd4dce4;
     const w=van?1.98:suv?1.835:wagon?1.79:1.705,h=van?1.15:suv?1.044:wagon?.954:.865,roof=van?2.13:suv?1.796:wagon?1.565:1.428;
     const f=van?1.71:suv?1.064:wagon?1.23:1.067,b=van||wagon||suv?-2.02:-1.48;
     const axle=van?1.411:suv?1.277:wagon?1.336:1.292,radius=van?.352:suv?.369:wagon?.326:.312;
     g.userData.roll=wheels(T,g,w/2,axle,radius,type+1,1);
+    // The wheels stay on the road. The wheel wells lean with the body.
+    shell.add(...g.children.filter(child=>child.isMesh));g.add(shell);
+    const coat=winterCoat(fenders(T,paint,axle,radius),axle,h);
+    Object.assign(g.userData,{shell,coat:coat.look,lamps:[],track:w/2-radius*.276,axle});
     const groups=[[],[]];
     function part(geo,color,x,y,z,lit=false){
       geo.translate(x,y,z);
@@ -71,7 +84,7 @@ export function traffic(T,scene,road){
       [h,half-.049,b,f,.121],[h+.091,half-.061,b+.026,f-.078,.12],
       [roof-.09,half-.14,back-.045,front+.097,.129],[roof,half-.175,back,front,.139]
     ]),windowMat);
-    g.add(cab);
+    shell.add(cab);
     const sideWindows=surface(512,160,ctx=>{
       const bg=ctx.createLinearGradient(0,0,0,160);
       bg.addColorStop(0,'#131517');bg.addColorStop(.58,'#494949');bg.addColorStop(1,'#231e1a');
@@ -95,7 +108,7 @@ export function traffic(T,scene,road){
         dir*(half-.124),roof-.048,first, dir*(half-.124),roof-.048,front-.018,
         dir*(half-.038),h+.037,last,dir*(half-.038),h+.037,f-.087],3));
       panel.setAttribute('uv',new T.Float32BufferAttribute([0,1,1,1,0,0,1,0],2));
-      panel.setIndex([0,2,1,1,2,3]);panel.computeVertexNormals();g.add(new T.Mesh(panel,paneMat));
+      panel.setIndex([0,2,1,1,2,3]);panel.computeVertexNormals();shell.add(new T.Mesh(panel,paneMat));
     }
     const top=half-.138;
     part(coachwork(T,[
@@ -103,10 +116,22 @@ export function traffic(T,scene,road){
       [roof+.032,top-.031,back+.026,front-.021,.16],[roof+.071,top-.15,back+.14,front-.126,.193],
       [roof+.078,top-.258,back+.27,front-.227,.204]
     ]),body,0,0,0);
+    // A slab of snow nobody bothered to sweep off.
+    const slab=coachwork(T,[
+      [roof+.02,top-.075,back+.03,front-.09,.17],[roof+.1,top-.07,back+.025,front-.1,.18],
+      [roof+.137,top-.1,back+.06,front-.15,.2],[roof+.155,top-.19,back+.17,front-.28,.2]
+    ]),lumps=slab.attributes.position;
+    for(let i=0;i<lumps.count;i++){
+      const x=lumps.getX(i),z=lumps.getZ(i);
+      lumps.setXYZ(i,x*(1+.03*Math.sin(z*9+type)),lumps.getY(i)+.014*Math.sin(z*5.1+x*4+type)+.008*Math.sin(x*13),z);
+    }
+    slab.computeVertexNormals();
+    const cap=new T.Mesh(slab,new T.MeshLambertMaterial({color:0xc6ceda}));shell.add(cap);
+    Object.assign(g.userData,{cap,roof:roof+.078,rack:front});
     const wind=new T.PlaneGeometry(w-.236,Math.hypot(f-front,roof-h)*.926),a=wind.attributes.position;
     for(let i=0;i<4;i++)if(a.getY(i)>0)a.setX(i,a.getX(i)*.866);
     const ws=new T.Mesh(wind,windowFace);ws.rotation.x=-Math.atan2(f-front,roof-h);
-    ws.position.set(0,(roof+h)/2,(f+front)/2+.049);g.add(ws);
+    ws.position.set(0,(roof+h)/2,(f+front)/2+.049);shell.add(ws);
     box(0,h-.225,2.085,w*.466,.194,.081,dark);
     part(new T.CylinderGeometry(.062,.062,.032,20).rotateX(Math.PI/2),trim,0,h-.225,2.159);
     box(0,.307,2.11,w*.57,.09,.046,dark);
@@ -136,7 +161,7 @@ export function traffic(T,scene,road){
         ctx.fillRect(189,0,2,60);ctx.font='bold 32px Arial';ctx.fillText('  47',193,32);ctx.font='bold 17px Arial';ctx.fillText('RUS',197,51);
       });
       const plate=new T.Mesh(new T.PlaneGeometry(.516,.111),new T.MeshBasicMaterial({map:tag,color:0xbdb6a4}));
-      plate.position.set(0,.398,dir*2.191);plate.rotation.y=dir>0?0:Math.PI;g.add(plate);
+      plate.position.set(0,.398,dir*2.191);plate.rotation.y=dir>0?0:Math.PI;shell.add(plate);
     }
     for(const sign of [-1,1]){
       const flank=sign*w/2;
@@ -156,14 +181,18 @@ export function traffic(T,scene,road){
         box(flank-sign*.076,1.397,-1.263,.059,.706,.099,body);
       }
       box(flank+sign*.09,h+.082,f-.27,.213,.13,.108,dark);
-      box(sign*.6,h-.19,-2.116,.37,.16,.036,0xe52310,true);
+      const tail=new T.Mesh(new T.BoxGeometry(.37,.16,.036),tails.lamp);
+      tail.position.set(sign*.6,h-.19,-2.116);shell.add(tail);
+      const ember=new T.Sprite(tails.glow);ember.position.set(sign*.6,h-.19,-2.2);shell.add(ember);
+      tails.halos.push(ember);
       const x=sign*(half-.259),y=h-.222;
       const angle=sign*(wagon?.164:van?.032:.087);
       const surround=rounded(T,.435,.194,.095,.044);surround.rotateZ(angle);part(surround,dark,x,y,2.079);
       const lamp=new T.Mesh(suv?new T.CircleGeometry(.098,24):new T.PlaneGeometry(van?.39:.346,van?.178:.139),headlights.lens);
-      lamp.position.set(x,y,2.132);lamp.rotation.z=angle;g.add(lamp);
+      lamp.position.set(x,y,2.132);lamp.rotation.z=angle;shell.add(lamp);
       box(x+sign*.19,y+.016,2.13,.052,.129,.025,0xf29a39,true);
-      const halo=new T.Sprite(headlights.glow);halo.scale.set(2.45,1.79,1);halo.position.set(x,y,2.196);g.add(halo);
+      const halo=new T.Sprite(headlights.glow);halo.scale.set(2.45,1.79,1);halo.position.set(x,y,2.196);shell.add(halo);
+      g.userData.lamps.push({lamp,halo});
     }
     groups.forEach((batch,j)=>{
       const pos=[],norm=[],colors=[];
@@ -179,17 +208,77 @@ export function traffic(T,scene,road){
       const result=new T.BufferGeometry();
       for(const [key,data] of [['position',pos],['normal',norm],['color',colors]])
         result.setAttribute(key,new T.Float32BufferAttribute(data,3));
-      if(pos.length)g.add(new T.Mesh(result,j?light:fenders(T,paint,axle,radius)));
+      if(pos.length)shell.add(new T.Mesh(result,j?light:coat.material));
     });
     const shade=new T.Mesh(poolGeo,new T.MeshBasicMaterial({map:tex,color:0x08090a,transparent:true,opacity:.91,depthWrite:false}));shade.position.y=.045;shade.scale.set(.74,.58,1);g.add(shade);
     const beam=new T.Mesh(poolGeo,headlights.pool);beam.position.set(0,.036,6.6);g.add(beam);
     headlights.beam=beam;
+    const blush=new T.Mesh(poolGeo,tails.pool);blush.position.set(0,.034,-3.1);blush.scale.set(.85,1,.33);g.add(blush);
     scene.add(g);return g;
   }
   const fleet=[0x963c2b,0x426576,0xaaa79a,0x375541].map((c,k)=>({
     g:build(k,c),v:[14,17,12,16][k],dir:k%2?1:-1, start:[93,65,231,211][k], wait:0, speed:0
   }));
 
+
+  const trails=fleet.map(()=>ribbons(T,scene,road,{wheels:2,quads:330,step:.6,reach:190}));
+  const dust=plume(T,scene);
+
+  // Every car that comes onto the road is a different one: its snow, salt,
+  // bulbs and habits change. One in sixty carries a fir home on the roof.
+  const tree=roofTree(T);
+  // Add ?tree to the address to see it right away.
+  const always=new URLSearchParams(location.search).has('tree');
+  function dress(a){
+    const {coat,cap,headlights,lamps,shell,roof,rack}=a.g.userData;
+    a.snowed=.45+.55*Math.random();
+    coat.salt.value=.25+.75*Math.random();
+    coat.patch.value=50*Math.random();
+    const [hue,power]=bulbs[Math.floor(Math.random()*bulbs.length)];
+    const dead=Math.random()<.09?Math.floor(Math.random()*2):-1;
+    headlights.tint.setHex(hue);
+    headlights.power=power*(dead<0?1:.6);
+    lamps.forEach(({lamp,halo},n)=>{
+      lamp.material=n===dead?headlights.dead:headlights.lens;
+      halo.visible=n!==dead;
+    });
+    headlights.glow.color.copy(headlights.tint);
+    headlights.pool.color.copy(headlights.tint);
+    a.habit={shift:.36*Math.random()-.18,phase:100*Math.random()};
+    a.accel=a.turn=a.brake=a.closing=0;a.far=null;
+    a.pose={y:0,pitch:0,roll:0,vy:0,vp:0,vr:0};
+    if(tree.parent===shell)tree.removeFromParent();
+    if(!tree.parent&&(always||Math.random()<1/60)){
+      tree.position.set(0,roof,rack+.12);
+      shell.add(tree);
+    }
+    cap.visible=tree.parent!==shell&&a.snowed>.73;
+  }
+  // Nobody keeps a perfect line on a snowy road.
+  const drift=(a,d)=>a.habit.shift+.13*Math.sin(d*.031+a.habit.phase)+.06*Math.sin(d*.083+a.habit.phase*2);
+
+  // The body follows the road, the bends and the pedals on soft springs.
+  function lean(a,dt,corner){
+    const {shell,tails}=a.g.userData,p=a.pose,soft=[1,1.05,1.5,1.25][fleet.indexOf(a)];
+    const pace=Math.min(1,a.speed/12),k=a.d+a.habit.phase;
+    const y=pace*(.008*Math.sin(k*.42)+.004*Math.sin(k*1.07));
+    const pitch=-.03*soft*Math.tanh(a.accel/6)+pace*.005*Math.sin(k*.59);
+    const roll=-a.dir*.05*soft*Math.tanh(a.speed**2*corner/6)+pace*.006*soft*Math.sin(k*.37+1);
+    for(let t=dt;t>0;t-=1/60){
+      const h=Math.min(t,1/60);
+      p.vy+=(420*(y-p.y)-22*p.vy)*h;p.y+=p.vy*h;
+      p.vp+=(200*(pitch-p.pitch)-13*p.vp)*h;p.pitch+=p.vp*h;
+      p.vr+=(120*(roll-p.roll)-10*p.vr)*h;p.roll+=p.vr*h;
+    }
+    // Bodies roll about a point above the road, not about the road itself.
+    shell.position.set(.35*Math.sin(p.roll),p.y,-.35*Math.sin(p.pitch));
+    shell.rotation.set(p.pitch,0,p.roll);
+    a.brake+=((a.wait||a.accel<-.7?1:0)-a.brake)*-Math.expm1(-dt*16);
+    tails.lamp.color.setRGB(.5+.5*a.brake,.012+.03*a.brake,.006+.012*a.brake);
+    tails.glow.opacity=.2+.65*a.brake;
+    tails.pool.opacity=.11+.26*a.brake;
+    for(const halo of tails.halos)halo.scale.setScalar(.75+.8*a.brake);
+  }
 
   // One real light follows the nearest oncoming car and fades between cars.
   const headlight=new T.SpotLight(0xffe4b8,0,48,.5,.8,1);
@@ -207,7 +296,10 @@ export function traffic(T,scene,road){
       if(!level)lit=next;
     }
     const high=lit?.high??0;
+    let bulb=1;
     if(lit){
+      const {tint,power}=lit.g.userData.headlights;
+      headlight.color.copy(tint);bulb=power;
       const yaw=lit.g.rotation.y,sin=Math.sin(yaw),cos=Math.cos(yaw),{x,z}=lit.g.position;
       const reach=17+16*high;
       headlight.position.set(x+2.3*sin,.72,z+2.3*cos);
@@ -215,13 +307,13 @@ export function traffic(T,scene,road){
       // The painted pool of light gives way to the real one.
       lit.g.userData.headlights.pool.opacity*=1-.75*level;
     }
-    headlight.intensity=(34+14*high)*level;
-    headlight.userData.glow=.95*level;
+    headlight.intensity=(34+14*high)*level*bulb;
+    headlight.userData.glow=.95*level*bulb;
     s.oncoming=headlight;
   }
 
   let prev=0;
-  const clamp=T.MathUtils.clamp;
+  const clamp=T.MathUtils.clamp,white=new T.Color(1,1,1);
   const lights=fleet.map(()=>({headlight:true,across:0,ahead:0,strength:0}))
   function illuminate(car,light,s,gap,dt){
     const {headlights}=car.g.userData
@@ -229,9 +321,9 @@ export function traffic(T,scene,road){
     car.high=(car.high??target)
     car.high+=(target-car.high)*(-Math.expm1(-dt*11))
     const power=car.high
-    headlights.pool.opacity=.46+.44*power
-    headlights.glow.opacity=.48+.50*power
-    headlights.lens.color.setScalar(.68+.32*power)
+    headlights.pool.opacity=(.46+.44*power)*headlights.power
+    headlights.glow.opacity=(.48+.50*power)*Math.min(1,headlights.power+.2)
+    headlights.lens.color.copy(headlights.tint).lerp(white,.55).multiplyScalar(.68+.32*power)
     headlights.beam.scale.y=1+1.35*power
     headlights.beam.position.z=6.6+10.5*power
     const yaw=car.g.rotation.y
@@ -250,11 +342,15 @@ export function traffic(T,scene,road){
     light.ahead=facing
   }
   function place(a,d){
-    a.d=d;a.lane=2.8*a.dir;a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=a.v;a.contact=false
+    dress(a);
+    a.d=d;a.lane=2.8*a.dir+drift(a,d);a.lastLane=a.lane;a.wait=0;a.pass=0;a.speed=a.v;a.contact=false
   }
   for(const a of fleet)place(a,a.start)
-  const update = (s,dt,oldD=s.d,oldX=s.x)=>{
+  // What the driver hears of each car: distance, side, approach, pace, size.
+  const passing=fleet.map((a,k)=>({near:0,across:0,closing:0,pace:0,deep:k===2}));
+  const update = (s,dt,oldD=s.d,oldX=s.x,snow=0)=>{
     s.trafficLights=lights
+    s.passing=passing
     s.horn=0
     if(s.resetTraffic||Math.abs(s.d-prev)>65){
       for(const a of fleet)place(a,s.d+a.start)
@@ -275,6 +371,7 @@ export function traffic(T,scene,road){
       if(!a.wait && a.d<s.d-(a.dir>0?155:85))place(a,Math.max(s.d+120,other.d+135))
       if(!a.wait && a.dir>0 && a.d>s.d+350)place(a,Math.min(s.d-100,other.d-130))
       a.before=a.d
+      const speed0=a.speed
       const ahead=(other.d-a.d)*a.dir
       let limit=ahead>0?Math.max(0,(ahead-7)*.8):a.v
       if(a.dir>0 && a.d<s.d && Math.abs(offset-a.lane)<clearance+.5)
@@ -285,7 +382,7 @@ export function traffic(T,scene,road){
       const blocked=gap0*a.dir<=0 && !a.wait && a.contact && Math.abs(gap0)<depth+1 && Math.abs(offset-a.lane)<clearance+.25
       if(blocked&&!a.pass)a.pass=clamp(offset+(offset>=a.lane?-1:1)*(clearance+.45),-5,5)
       if(a.pass && (gap0*a.dir>depth+2 || Math.abs(gap0)>12))a.pass=0
-      const target=a.pass||2.8*a.dir
+      const target=a.pass||2.8*a.dir+drift(a,a.d)
       if(!a.wait)a.lane+=clamp(target-a.lane,-dt*1.6,dt*1.6)
       if(!blocked)a.d+=a.dir*a.speed*dt
       let gap=a.d-s.d
@@ -306,21 +403,39 @@ export function traffic(T,scene,road){
         gap=a.d-s.d
       }else if(Math.abs(gap)>depth+1 || Math.abs(offset-a.lane)>clearance+.4)a.contact=false
       if(a.wait>20.00000001)s.horn=Math.max(s.horn,1/(1+(gap/23)**2))
+      a.accel+=(clamp((a.speed-speed0)/dt,-9,4)-a.accel)*-Math.expm1(-dt*7)
+      const wide=road(a.d)+a.lane-s.x,far=Math.hypot(gap,wide),voice=passing[i]
+      if(a.far!==null)a.closing+=(clamp((a.far-far)/dt,-70,70)-a.closing)*-Math.expm1(-dt*14)
+      a.far=far
+      voice.near=1/(1+(far/6.5)**2);voice.pace=a.speed;voice.closing=a.closing
+      voice.across=(wide*Math.cos(s.yaw)-gap*Math.sin(s.yaw))/Math.max(4,far)
+      a.g.userData.coat.cover.value=clamp(a.snowed*(.85+.3*snow),0,1)
+      trails[i].advance(Math.abs(a.d-a.before),dt,snow)
       a.g.visible=gap<280&&gap> -84
       lights[i].strength=0
       if(!a.g.visible)continue
       const corner=(road(a.d+3)-2*road(a.d)+road(a.d-3))/9;
-      const dodge=(a.lane-(a.lastLane??a.lane))/Math.max(.001,dt*a.v);
       const distance=Math.abs(a.before-a.d);
-      a.g.userData.roll(distance,clamp(corner*5+dodge,-1,1),false);
+      // Sideways metres per metre of road: the nose points where the car goes.
+      const veer=distance>.001?clamp((a.lane-a.lastLane)/distance*a.dir,-.3,.3):0;
+      a.turn+=(veer-a.turn)*-Math.expm1(-dt*6);
+      const dodge=-a.turn*2.5;
+      a.g.userData.roll(distance,clamp(corner*-5*a.dir+dodge,-1,1),false);
       a.lastLane=a.lane;
       a.g.position.set(road(a.d)+a.lane,0,-a.d);
-      a.g.rotation.y=(a.dir>0?Math.PI:0)+Math.atan((road(a.d-2)-road(a.d+2))*.25);
+      a.g.rotation.y=(a.dir>0?Math.PI:0)+Math.atan((road(a.d-2)-road(a.d+2))*.25-a.turn);
+      lean(a,dt,corner);
+      const {track,axle}=a.g.userData,yaw=a.g.rotation.y,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
+      if(Math.abs(gap)<150)for(const [n,side] of [track,-track].entries())
+        trails[i].roll(n,a.g.position.x+side*cosYaw-axle*sinYaw,a.g.position.z-side*sinYaw-axle*cosYaw,
+          1+2*a.speed*dt,()=>({slide:.12,half:.14,strength:.55}));
       illuminate(a,lights[fleet.indexOf(a)],s,gap,dt)
     }
     shine(s,dt);
+    dust(s,dt,snow,fleet);
     return hit;
   };
   update.fleet = fleet
+  update.tree = tree
   return update
 }

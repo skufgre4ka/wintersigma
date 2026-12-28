@@ -79,6 +79,15 @@ export function effects(ctx,destination){
     src.start();
   }
 
+  // A car going by: tires hissing on snow over the beat of its engine. The
+  // pitch falls as it passes. A van is lower.
+  const roar=band(210,190),hum=band(620,420),hush=band(1900,1500);
+  const rush=buffer(3.31,t=>{
+    const v=noise(),beat=Math.sin(2*Math.PI*78*t);
+    return .8*roar(v)+.75*hum(v)+.3*hush(v)+(.05*beat+.03*Math.sin(2*Math.PI*156*t+beat));
+  });
+  const passers=[0,1,2,3].map(()=>voice(rush,0));
+
   let previous=1;
   return (s,input,dt,third,phase=1,snow=0)=>{
     const t=ctx.currentTime;
@@ -96,6 +105,13 @@ export function effects(ctx,destination){
     smooth(skid.rate,.67+.37*speed+.2*slide);
     smooth(skid.gain,level*rolling*slide*(.295+.108*speed),.039);
     smooth(skid.pan,-.26*Math.sin(s.slip));
+
+    passers.forEach((passer,n)=>{
+      const {near=0,across=0,closing=0,pace=0,deep}=s.passing?.[n]??{};
+      smooth(passer.gain,(third?1.25:.95)*.62*near*Math.min(1,.15+pace/15),.035);
+      smooth(passer.rate,(deep?.8:1)*(.8+.02*pace)*343/(343-Math.max(-60,Math.min(60,closing*1.3))),.04);
+      smooth(passer.pan,Math.max(-.85,Math.min(.85,across)),.04);
+    });
 
     const pass=phase<1?Math.abs(Math.sin(phase*Math.PI*2)):0;
     const inside=third ? .29 : 1.39;

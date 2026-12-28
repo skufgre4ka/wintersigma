@@ -1,5 +1,5 @@
 import {engine} from './engine.js'
-import {effects} from './effects.js'
+import {effects} from './effects.js?v=2'
 
 export function mix(ctx,out){
   const limit=ctx.createDynamicsCompressor()
