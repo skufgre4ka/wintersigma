@@ -107,6 +107,10 @@ export function plume(T,scene){
       const power=.13*beam.intensity/(far+5)*T.MathUtils.smoothstep(ray.dot(axis)/Math.max(.01,far),edge,core);
       out[0]+=power*beam.color.r;out[1]+=power*beam.color.g;out[2]+=power*beam.color.b;
     }
+    if(!p.car){
+      out[0]+=.095;out[1]+=.11;out[2]+=.14
+      return
+    }
     const {car}=p,{position,rotation}=car.g;
     const dx=p.x-position.x+2.2*Math.sin(rotation.y),dz=p.z-position.z+2.2*Math.cos(rotation.y);
     const red=(.16+.6*car.brake)*Math.exp(-Math.hypot(dx,dz)*.6);
@@ -114,6 +118,10 @@ export function plume(T,scene){
   }
   const colour=[0,0,0];
   const update=(s,dt,snow,fleet)=>{
+    if(s.bankHit){
+      const {x,d,vx,vd,side,strength:f}=s.bankHit
+      burst(null,x,.32,d,vx*.26-side*2*f,vd*.76,Math.ceil(2+48*f),1.6+5.4*f)
+    }
     for(const a of fleet){
       // Fresh snow is loose. In clear weather only the packed dust is left.
       const rate=a.g.visible&&Math.abs(a.d-s.d)<130?52*Math.min(1.3,(a.speed/14)**2)*(.6+.6*snow):0;

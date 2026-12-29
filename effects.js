@@ -148,7 +148,13 @@ export function effects(ctx,destination){
     return spring(v)*Math.sin(t*67)*Math.exp(-t*14)
   },false)
   const grit=buffer(.065,t=>foam(noise())*Math.exp(-100*t),false)
-  let previous=1,heat,gear,beam,cooldown=0,sprayDelay=0,settling=0
+  const crush=band(190,130),sift=band(1210,1040)
+  const bank=buffer(.67,t=>{
+    const v=noise(),brittle=.48+.52*Math.sin(120*t+Math.sin(310*t))
+    return crush(v)*Math.exp(-t*12)+.73*sift(v)*brittle*Math.exp(-t*6)
+  },false)
+  const regulator=voice(buffer(1,t=>Math.sin(2*Math.PI*114*t+.21*Math.sin(2*Math.PI*9*t))+.55*noise()),-.78,destination)
+  let ignition,previous=1,heat,gear,beam,cooldown=0,sprayDelay=0,settling=0
   return (s,input,dt,third,phase=1,snow=0)=>{
     const t=ctx.currentTime;
     const speed=Math.min(1,Math.abs(s.v)/38);
@@ -158,8 +164,19 @@ export function effects(ctx,destination){
     const level=third ? 1.27 : 1.10;
     const smooth=(param,value,tau=.055)=>param.setTargetAtTime(value,t,tau);
     const iceRoad=input.cover==='ice',slush=input.cover==='slush'
-    const cabin=third?0:1,fan=input.heat??1
-    smooth(windows.frequency,third?10200:1850+speed*350,.11)
+    const cabin=third?0:1,fan=s.ignition==='off'?0:input.heat??1
+    const open=cabin*(s.windowOpen??0)
+    if(s.ignition!==ignition){
+      if(s.starter||ignition!==undefined)click(s.starter ? .25 : .14,s.starter ? .73 : 1.04)
+      ignition=s.ignition
+    }
+    if(s.bankHit){
+      const {strength,side}=s.bankHit
+      once(bank,.035+.75*strength,1.12-.33*strength,.76*side)
+      if(strength>.26)once(thump,.32*strength,.64,.5*side)
+    }
+    smooth(regulator.gain,s.windowMoving ? .088*cabin : 0,.028)
+    smooth(windows.frequency,third?10200:1850+speed*350+open*7500,.11)
     smooth(heater.rate,fan===2?1.26:.83,.26)
     smooth(heater.gain,cabin*[0,.044,.094][fan],.23)
     smooth(puddle.gain,slush?level*rolling*(.08+.25*speed):0,.12)
@@ -191,8 +208,8 @@ export function effects(ctx,destination){
       sprayDelay=(.13+.095*noise())/intensity
     }
     smooth(wind.rate,.67+.31*speed+.19*breeze,.19);
-    smooth(wind.gain,level*(.025+.15*breeze+.095*speed),.17);
-    smooth(wind.pan,-.34*(s.wind||0),.24);
+    smooth(wind.gain,level*(.025+.15*breeze+.095*speed+open*(.06+.35*speed+.11*breeze)),.17);
+    smooth(wind.pan,Math.max(-1,-.34*(s.wind||0)-.5*open),.24);
     smooth(crunch.rate,.44+.86*speed);
     smooth(crunch.gain,level*rolling*(.119+.135*Math.sqrt(speed)+.032*snow)*(iceRoad?.28:slush?.56:1));
     smooth(skid.rate,.67+.37*speed+.2*slide);

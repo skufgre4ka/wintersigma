@@ -319,7 +319,7 @@ export function track(T,scene,road){
     const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;scene.add(mesh);
     return {geo};
   });
-  function fill(slot,k){
+  function fill(slot,k,banks){
     const geo=slot.geo,{position,color,uv,snowPack}=geo.attributes;
     const point={};
     for(let r=0;r<rows;r++){
@@ -328,7 +328,9 @@ export function track(T,scene,road){
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
         const shape=a<5.5?sample(row,x,point):null;
-        const y=ground(d,x,service)+(shape?.height??0);
+        let y=ground(d,x,service)+(shape?.height??0);
+        const cut=a>=5.5&&a<7.9?banks.depth(d,x):0
+        if(cut)y=banks.deform(x,y,cut)
         snowPack.setXYZ(p,shape?.ice??0,shape?.ridge??0,shape?.dirt??0);
         let shade=1;
         if(!service&&a>3.65&&a<=5.5)shade+=(a-3.65)/1.85*.14
@@ -339,7 +341,7 @@ export function track(T,scene,road){
         }
         if(y<-.2)shade*=Math.max(.5,1+y*.11)
         position.setXYZ(p,center+x,height+y,-d);
-        color.setXYZ(p,shade,shade,shade);
+        color.setXYZ(p,shade*(1-.15*cut),shade*(1-.09*cut),shade);
         uv.setXY(p,.5+Math.sign(x)*Math.min(a,7.98)/16,d/24);
       }
     }
@@ -348,7 +350,7 @@ export function track(T,scene,road){
     slot.k=k;
   }
   let prev;
-  return (s,cover)=>{
+  return (s,cover,banks)=>{
     const lamp=s.oncoming
     const facing=lamp&&lamp.position.z < -s.d ? lamp.intensity/48 : 0
     if(facing)headlights.value.set(lamp.position.x,lamp.position.z,facing)
@@ -357,11 +359,12 @@ export function track(T,scene,road){
     surface.value.set(cover==='ice'?1:0,cover==='slush'?1:0)
     scenery(s.d,s)
     const start=Math.floor((s.d-42)/length);
-    if(start===prev)return;
+    if(start===prev&&!banks.dirty.size)return;
     for(let k=start;k<start+slots.length;k++){
       const slot=slots[(k%slots.length+slots.length)%slots.length];
-      if(slot.k!==k)fill(slot,k);
+      if(slot.k!==k||banks.dirty.has(k))fill(slot,k,banks);
     }
+    banks.dirty.clear()
     prev=start;
   };
 }

@@ -16,7 +16,19 @@ export function engine(ctx,destination){
     src.buffer=ctx.createBuffer(1,n,sr);src.loop=true;
     return src;
   }
-  const master=amp(destination,.19);
+  const master=amp(destination,0);
+  // A geared starter, slowing slightly at each compression stroke.
+  const crankGain=amp(destination,0)
+  const starter=loop(sr)
+  const winding=starter.buffer.getChannelData(0)
+  for(let j=0;j<winding.length;j++){
+    const t=2*Math.PI*j/sr,load=Math.sin(6*t)
+    const angle=34*t+.72*load
+    winding[j]=(.78+.18*load)*(.42*Math.sin(angle)+.23*Math.sin(2*angle)+.25*Math.sin(12*angle)+.16*noise())
+  }
+  starter.connect(filter(crankGain,'lowpass',1600,-2))
+  starter.start()
+
   const clip=ctx.createWaveShaper();
   clip.curve=Float32Array.from({length:4097},(_,i)=>Math.tanh((i/2048-1)*4.5));
   clip.connect(master);
@@ -83,14 +95,18 @@ export function engine(ctx,destination){
     const now=ctx.currentTime;
     const smooth=(param,val,t=.03)=>param.setTargetAtTime(val,now,t);
     const rate=rpm/1800;
-    smooth(master.gain,(.19+.115*load+.038*Math.min(1,rpm/5500))*(1-.18*clutch),.032);
+    const running=!s.ignition||s.ignition==='running'
+    const open=third?1:s.windowOpen??0
+    smooth(crankGain.gain,s.starter ? .23 : 0,.018)
+    smooth(starter.playbackRate,.82+.21*Math.min(1,s.starter||0),.05)
+    smooth(master.gain,running?(.19+.115*load+.038*Math.min(1,rpm/5500))*(1-.18*clutch):0,.032);
     for(const src of [pulse,valves,gate])smooth(src.playbackRate,rate,.019);
     smooth(exhaust.gain,(.31+.138*load)*(1-.32*clutch)*(third?1.09:1));
     smooth(intake.gain,.14+.39*load);
     smooth(metal.gain,.16+.09*rate);
     smooth(muffler.frequency,450+load*520+100*rate);
     smooth(horn.frequency,410+155*load+30*rate);
-    smooth(cabin.frequency,third?4700:1250+load*700,.09);
+    smooth(cabin.frequency,1250+load*700+open*3000,.09);
     smooth(reference.gain,(.13+.13*load)*(1-.28*clutch),.07);
     if(referenceSource)smooth(referenceSource.playbackRate,Math.max(.7,Math.min(2.15,Math.pow(rpm/1500,.52))),.055);
   };

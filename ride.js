@@ -57,5 +57,5 @@ export function suspension(s,dt,previousSpeed){
   head.lean=follow(head.lean,.027*Math.tanh(lateral/6),5,dt)
   head.nod=follow(head.nod,.014*Math.tanh(longitudinal/5),6,dt)
   head.phase=(head.phase+dt*(s.rpm||890)*Math.PI/30)%(2*Math.PI)
-  head.idle=.00042*Math.sin(head.phase)/(1+s.v)
+  head.idle=s.ignition==='off'?0:(s.starter ? .00165 : .00042)*Math.sin(head.phase)/(1+s.v)
 }

@@ -1,28 +1,31 @@
+import {ignition} from './ignition.js'
+import {glance} from './glance.js'
+import {snowBanks,snowChunks} from './banks.js'
 import {wake,fogDensity} from './visibility.js'
 import {contact} from './snowpack.js'
-import {roadForces,suspension} from './ride.js'
+import {roadForces,suspension} from './ride.js?v=65'
 import {elevation,grade} from './terrain.js'
 import {startMenu} from './start.js'
 import {gearbox} from './gearbox.js?v=4'
 import {gamepad,press,turnWheel} from './controls.js'
 import {mobile} from './mobile.js?v=3'
-import {sound} from './sound.js?v=8'
-import {instruments} from './instruments.js?v=33'
+import {sound} from './sound.js?v=9'
+import {instruments} from './instruments.js?v=34'
 import {dashboardToy} from './toy.js?v=2'
 import {shaders} from './shaders.js?v=9'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=16'
+import {mirrors} from './mirrors.js?v=17'
 import * as T from './three.js'
 import {step as a} from './arcade.js?v=64'
 import {step as b} from './rwd.js?v=64'
 import {step as drift} from './drift.js?v=64'
 import {score} from './score.js'
 import {wind} from './wind.js?v=7'
-import {track} from './track.js?v=8'
+import {track} from './track.js?v=9'
 import {road,serviceLocation} from './route.js'
 import {forest} from './forest.js?v=7'
 import {lighting} from './light.js?v=13'
-import {traffic} from './traffic.js?v=14'
+import {traffic} from './traffic.js?v=15'
 import {car} from './car.js?v=6'
 import {loadVaz} from './vaz.js?v=5'
 import {hood} from './hood.js?v=2'
@@ -31,13 +34,14 @@ import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js?v=2'
-import {glass,drops,condensation} from './glass.js?v=21'
+import {glass,drops,condensation} from './glass.js?v=22'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
 horizon(T)
 const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
+const banks=snowBanks(),chunks=snowChunks(T,scene,banks)
 const draw=shaders(T,renderer,scene,camera)
 const dash=$('dash')
 const cabin=document.createElement('div')
@@ -50,7 +54,8 @@ cabin.append($('snow'),dash)
 const fir=pendant(cabin,dash.src)
 dash.style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,72% 27%,72% 45%,79% 45%,79% 27%,72% 27%,0 0)'
 let heat=1
-const gauges=instruments(level=>{heat=level})
+const motor=ignition()
+const gauges=instruments(level=>{heat=level},motor.toggle)
 const toy=dashboardToy(cabin)
 // The driver's head follows only part of the movement of the car.
 // The cabin and the bonnet share this motion. Shifts are in window heights.
@@ -150,6 +155,8 @@ if(e.metaKey||e.ctrlKey)return
 keys[e.code]=1;if(e.repeat)return
 if(e.code==='Space')handTap=1
 if(e.code==='KeyC')third=!third
+if(e.code==='KeyI')motor.toggle()
+if(e.code==='KeyT')headView.toggle()
 if(e.code==='KeyL')beamButton.click()
 if(e.code==='KeyF'){if(e.shiftKey)toggleWipers();else wipe=true}
 if(e.code==='KeyR')reset(s.d)
@@ -197,6 +204,7 @@ const pad=gamepad({
   8:()=>{if(!launch.open)reset(s.d)},9:()=>$(launch.open?'go':'settings').click()
 })
 const launch=startMenu(touch,()=>{keys={};handTap=0;refueling=false},()=>third)
+const headView=glance(cabin,()=>!third&&!launch.open)
 function frame(now){
 const stick=pad()
 if(launch.paused()){last=now;requestAnimationFrame(frame);return}
@@ -217,11 +225,13 @@ brakePedal=press(brakePedal,input.brake,dt,7,14)
 input.gas=gasPedal;input.brake=brakePedal
 if(stick&&!launch.open){input.gas=Math.max(input.gas,stick.gas);input.brake=Math.max(input.brake,stick.brake)}
 transmit(s,input,dt,third)
+motor.update(s,input,dt,launch.open)
 const station=serviceLocation(s.d),stationOffset=station?s.x-road(s.d):0
 if(s.fuel<=0)input.gas=0
 const direction=s.direction
 const oldD=s.d,oldX=s.x
 let hit=false
+s.bankHit=null
 for(let t=dt;t>0;t-=1/120){
 let h=Math.min(t,1/120)
 const drifting=s.dazed>0||mode.selectedIndex===2
@@ -246,6 +256,7 @@ if(depth){
   s.rpm=Math.max(s.rpm||0,900+spin*3350)
 }
 roadForces(s,input,h,previousSpeed)
+if(banks.collide(s,h))hit=true
 let dx=s.x-road(s.d)
 const forecourt=station&&Math.abs(station.d-s.d)<32&&dx*station.side>5
 const edge=forecourt?29:5.45
@@ -267,9 +278,12 @@ if(atPump&&refueling)s.fuel=Math.min(42,s.fuel+4.2*dt)
 refuelButton.textContent=s.fuel>=41.99?'БАК ПОЛНЫЙ · 42 л':`УДЕРЖИВАЙ · ЗАПРАВКА ${s.fuel.toFixed(1)} / 42 л`
 blow(s,dt,w,$('air').selectedIndex)
 s.steer=steer;s.hand=input.hand
-updates[0](s,surface.value);updates[1](s);updates[2](s,w,highBeam,updates[3].fleet,dt);updates[4](s,dt,third,input.brake||input.hand)
+chunks(s,dt)
+updates[0](s,surface.value,banks);updates[1](s);updates[2](s,w,highBeam,updates[3].fleet,dt);updates[4](s,dt,third,input.brake||input.hand)
 orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1-Math.exp(-dt*6))
-let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:s.head.look)
+s.cabinPose=sway(s.ride,s.head)
+headView.update(s,dt,keys,stick?.look,view,camera.fov)
+let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:s.head.look+s.glance)
 const ride=s.ride
 const cameraMotion=third ? .32 : .28
 const {lean,nod,idle}=s.head
@@ -285,7 +299,7 @@ if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*
 const slope=grade(s.d)*Math.cos(dir)
 if(third)camera.position.y+=Math.max(-6.3*slope,elevation(-camera.position.z)-elevation(s.d)-.18)
 const pitch=(third?-.215+.065*Math.abs(Math.sin(orbit)):-.115)+Math.atan(slope)
-camera.rotation.set(pitch+ride.pitch*cameraMotion+(third?0:nod+idle*.4),-dir,ride.roll*cameraMotion-(third?0:lean*.34),'YXZ')
+camera.rotation.set(pitch+ride.pitch*cameraMotion+(third?0:nod+idle*.4+s.glancePitch),-dir,ride.roll*cameraMotion-(third?0:lean*.34),'YXZ')
 // The jolt of a crash shakes the head, and the car around it moves along.
 s.jolt=s.jolt>.004?s.jolt*Math.exp(-dt*6.5):0
 if(s.jolt){
@@ -294,13 +308,12 @@ if(s.jolt){
   camera.rotation.y+=.014*s.jolt*Math.sin(beat*57+1)
   camera.rotation.z+=.02*s.jolt*Math.sin(beat*63+2)
 }
-s.cabinPose=sway(ride,s.head)
 bonnet.update(s,camera,s.cabinPose,view.top+view.height*.5-.5,!third,dt,snow)
 imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
 const look=$('look').selectedIndex
 ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);$('dash').hidden=third
-const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat,s.spray)
+const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat,s.spray,s)
 // The mirrors go first: they borrow a corner of the canvas that is drawn next.
 // Nothing moves in between, so the world matrices are still valid.
 scene.matrixWorldAutoUpdate=!reflect(s,dt)

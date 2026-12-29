@@ -1,6 +1,6 @@
-import {cockpit} from './cockpit.js?v=2'
+import {cockpit} from './cockpit.js?v=3'
 // Native artwork coordinates shared by the instruments, wheel and hands.
-export function instruments(setHeat){
+export function instruments(setHeat,turnKey){
   const dash=document.getElementById('dash'),layer=document.createElement('canvas');
   const W=1774,H=887;
   layer.id='instruments';layer.width=W;layer.height=H;
@@ -70,6 +70,13 @@ export function instruments(setHeat){
   dials.translate(-635,-608)
   dials.clip(gauges)
   let vent=-1,ventTarget=-1,dragY=0,dragStart=0
+  const key=document.createElement('button')
+  key.type='button';key.title='I · Зажигание'
+  key.setAttribute('aria-label',key.title)
+  Object.assign(key.style,{position:'absolute',left:100*1286/W+'%',top:100*688/H+'%',width:100*68/W+'%',height:100*80/H+'%',padding:0,
+    border:0,background:'transparent',cursor:'pointer',pointerEvents:'auto'})
+  key.onclick=()=>{turnKey();key.blur()}
+  dash.parentElement.append(key)
   const ventControl=document.createElement('button')
   ventControl.type='button'
   function selectHeat(position){
@@ -139,6 +146,7 @@ export function instruments(setHeat){
     if(prior!==undefined&&prior!==s.gear)hold=.32
     prior=s.gear
     hold=Math.max(0,hold-dt)
+    key.hidden=third
     reach=Math.max(0,Math.min(1,reach+dt*(s.shiftingHand||hold>0?5.8:-4.3)))
     time+=dt;
     const speed=s.v*3.6;
@@ -155,6 +163,12 @@ export function instruments(setHeat){
     dials.drawImage(markings,635,608)
     needle(803,684,-50,33,2.553+Math.min(1,km/180)*4.30);
     needle(960,684,-49,23,2.553+(rpm+22*Math.sin(time*23))/8000*4.30);
+    if(s.starter){
+      dials.save()
+      dials.fillStyle='#ff4932';dials.shadowColor='#ff2400';dials.shadowBlur=9
+      dials.fillRect(945,728,9,5);dials.fillRect(964,728,9,5)
+      dials.restore()
+    }
     // Retain the pump symbol between the two parts of the baked needle.
     dials.save()
     dials.fillStyle='#0c0805'

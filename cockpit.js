@@ -129,6 +129,18 @@ export function cockpit(layer,trim,cluster){
   ink.fillText('FM',40,36)
   mesh(deck,new T.PlaneGeometry(34,21),new T.MeshBasicMaterial({map:texture(label),transparent:true}),-96,0,16)
 
+  // Barrel, rotating key and a loose ring hanging below the steering column.
+  const lock=place(scene,1320,720,110)
+  const nickel=finish(0xb6aca1,0xcac1ab,35)
+  mesh(lock,new T.CylinderGeometry(23,25,11,30),rubber,0,0,0).rotation.x=Math.PI/2
+  ring(lock,0,0,6,18,2,nickel)
+  mesh(lock,new T.CylinderGeometry(16,16,6,30),metal,0,0,7).rotation.x=Math.PI/2
+  const key=new T.Group()
+  lock.add(key)
+  box(key,0,0,16,5,16,21,1,nickel)
+  box(key,-10,-9,30,22,32,12,5,plastic).rotation.z=-.66
+  const loop=ring(lock,0,0,36,13,1.9,nickel)
+  loop.scale.x=.64
   // Two-spoke wheel. Its rim, badge, thumb rests and seams all rotate together.
   const column=place(scene,cx,cy,425),wheel=new T.Group()
   column.scale.y*=.922
@@ -213,6 +225,12 @@ export function cockpit(layer,trim,cluster){
     camera.position.set(cx+ride.roll*420,-cy+ride.pitch*250+ride.height*230,eye)
     // Keep the zero-depth plane fixed against the wipers and mirrors.
     camera.setViewOffset(W,H,W/2-camera.position.x,H/2+camera.position.y,W,H)
+    const keyTurn=s.starter?-1.35:s.ignition==='running'?-.7:0
+    key.rotation.z+=(keyTurn-key.rotation.z)*-Math.expm1(-18*(s.frame??0))
+    const a=key.rotation.z-.81
+    loop.position.x=22*Math.sin(a)-3*Math.sin(s.time*6)*ride.roll*16
+    loop.position.y=-22*Math.cos(a)-11
+    loop.rotation.z=3*ride.roll
     wheel.rotation.z=-angle
     left(angle,shift);right(angle,shift)
     for(const blade of blades)blade.rotation.x=ventPosition*.71

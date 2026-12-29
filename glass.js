@@ -9,8 +9,9 @@ const sideWindow=new Path2D('M0 32 Q135 72 197 112 Q219 128 225 160 L281 368 L27
 const filmHeight=560
 export const condensation={canvas:null,strength:0,version:0}
 let warmth=.28,mist=.82,fog,film,tracks,elapsed=0
-function water(dt,heat,snow){
-  warmth+=([.02,.52,1][heat]-warmth)*(1-Math.exp(-dt*.14))
+function water(dt,heat,snow,car){
+  const supply=car?.ignition==='off'?0:.42+.58*(car?.warmth??1)
+  warmth+=([.02,.52,1][heat]*supply-warmth)*(1-Math.exp(-dt*.14))
   mist+=(Math.min(1,(1.08+.35*snow)*(1-warmth))-mist)*(1-Math.exp(-dt*.19))
   elapsed+=dt
   tracks.globalCompositeOperation='source-over'
@@ -47,7 +48,7 @@ function water(dt,heat,snow){
     }
   }
 }
-function updateFilm(){
+function updateFilm(open){
   condensation.strength=mist
   if(elapsed<.05&&condensation.version)return
   tracks.globalCompositeOperation='destination-out'
@@ -57,6 +58,13 @@ function updateFilm(){
   film.drawImage(fog.canvas,0,0)
   film.globalCompositeOperation='destination-out'
   film.drawImage(tracks.canvas,0,0)
+  if(open>0){
+    film.save()
+    film.scale(.5,.5)
+    film.clip(sideWindow)
+    film.clearRect(0,0,300,30+690*open)
+    film.restore()
+  }
   condensation.version++;elapsed=0
 }
 let frost,flake,crystals,phase=1,carry=0,age=0,wet,edgeIce,reflection;
@@ -368,7 +376,8 @@ function splash(spray,dt){
   frost.restore()
 }
 
-export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null){
+export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null,car=null){
+  const bank=car?.bankHit
   deposits=Math.min(1,deposits+dt*snow*(.37+.016*speed+.09*Math.abs(wind)))
   if(!snow)deposits=Math.max(0,deposits-dt*.3)
 
@@ -377,10 +386,22 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=n
     for(let n=0;n<440*snow;n++)impact(n%3===0);
     for(let n=0;n<330*snow;n++){deposit(ice);deposit(innerIce);}
   }
+  if(bank?.front&&bank.strength>.14){
+    frost.globalCompositeOperation="source-over"
+    const {side,strength}=bank
+    // Loose clumps land on the struck side of the windscreen. The same
+    // melt and wiper paths apply to them as to falling snow.
+    for(let i=0;i<strength*67;i++){
+      const x=820+side*(492-Math.random()**1.5*555)
+      const y=421-Math.random()**1.35*(85+211*strength)
+      stick(x,y)
+    }
+    deposits=Math.min(1,deposits+strength*1.6)
+  }
   splash(spray,dt)
-  if(auto&&deposits>=1&&(snow>0||salt>.025))wipe=true
+  if(auto&&deposits>=1&&(snow>0||salt>.025||bank?.front))wipe=true
   if(wipe && phase>=1){phase=0;deposits=0}
-  water(dt,heat,snow)
+  water(dt,heat,snow,car)
   age+=dt;
   if(age>.33){
     frost.globalCompositeOperation='destination-out';
@@ -423,7 +444,7 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=n
   if(!ctx)return phase;
   ctx.save();
   ctx.scale(w/W,h/H);
-  updateFilm()
+  updateFilm(car?.windowOpen??0)
   ctx.save()
   ctx.clip(windshield,'evenodd')
   ctx.globalAlpha=mist*mist*(.17+.59*snow)
