@@ -50,7 +50,7 @@ export function lake(T,scene,shop,house){
       vec2 to=cameraPosition.xz-base.xz;float far=length(to);to/=far;
       float along=position.y+.5;
       base.xz+=to*along*min(far*.75,reach)+vec2(-to.y,to.x)*position.x*width;
-      at=vec2(position.x*2.,along);tone=instanceColor*exp(-far*far*.00003);
+      at=vec2(position.x*2.,along);tone=instanceColor*exp(-far*far*.00003)*(1.-smoothstep(140.,225.,far));
       gl_Position=projectionMatrix*viewMatrix*vec4(base,1.);
     }`,
     fragmentShader:`

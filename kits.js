@@ -52,7 +52,7 @@ export function workshop(T,scene){
       float far=-view.z;
       view.xy+=position.xy*size*max(1.,far/70.);
       view.z+=.25;
-      at=position.xy;tone=instanceColor*power*exp(-far*far*.00003);
+      at=position.xy;tone=instanceColor*power*exp(-far*far*.00003)*(1.-smoothstep(140.,225.,far));
       gl_Position=projectionMatrix*view;
     }`,
     fragmentShader:`
@@ -77,7 +77,7 @@ export function workshop(T,scene){
       base+=size*vec3(t*(1.1+wind*3.)+.3*sin(t*7.+phase*40.),t*6.5,.4*sin(t*5.+phase*23.));
       vec4 view=viewMatrix*vec4(base,1.);
       view.xy+=position.xy*(.5+t*3.)*size;
-      at=uv*2.-1.;fade=smoothstep(0.,.08,t)*(1.-t)*exp(-view.z*view.z*.00012);
+      at=uv*2.-1.;fade=smoothstep(0.,.08,t)*(1.-t)*exp(-view.z*view.z*.00012)*(1.-smoothstep(140.,225.,-view.z));
       gl_Position=projectionMatrix*view;
     }`,
     fragmentShader:`
@@ -93,7 +93,7 @@ export function workshop(T,scene){
   const solid=new T.MeshLambertMaterial({vertexColors:true})
   const pool=canvas(64,64,g=>{const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.4,'#777');r.addColorStop(1,'#000');g.fillStyle=r;g.fillRect(0,0,64,64)})
   // Light that windows throw on the snow.
-  const glows=kit(new T.PlaneGeometry(11,8).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:pool,transparent:true,opacity:.3,depthWrite:false,blending:T.AdditiveBlending}),48)
+  const glows=kit(new T.PlaneGeometry(11,8).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:pool,transparent:true,opacity:.3,depthWrite:false,fog:false,blending:T.AdditiveBlending}),48)
   const wires=kit(new T.BoxGeometry(.022,.022,1),new T.MeshBasicMaterial({color:0x17171b}),90)
   function wire(ax,ay,az,bx,by,bz){
     const x=bx-ax,y=by-ay,z=bz-az,flat=Math.hypot(x,z)

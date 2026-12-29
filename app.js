@@ -29,6 +29,10 @@ import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
+// Far away the haze itself sinks into the night sky, so nothing is seen being
+// cut off by the limit of the view.
+T.ShaderChunk.fog_fragment=T.ShaderChunk.fog_fragment.replace(/fogColor,\s*fogFactor/,
+  `mix(fogColor,linearToOutputTexel(vec4(${scene.background.toArray().map(v=>v.toFixed(6))},1.)).rgb,smoothstep(85.,215.,vFogDepth)),fogFactor`)
 const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
 const draw=shaders(T,renderer,scene,camera)
