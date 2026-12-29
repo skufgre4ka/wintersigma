@@ -24,6 +24,7 @@ import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
 import {marks} from './marks.js?v=4'
 import {warm} from './warm.js'
+import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js'
 import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
@@ -36,7 +37,7 @@ T.ShaderChunk.fog_fragment=T.ShaderChunk.fog_fragment.replace(/fogColor,\s*fogFa
 const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
 const draw=shaders(T,renderer,scene,camera)
-const dash=$('dash'),pine=dash.cloneNode()
+const dash=$('dash')
 const cabin=document.createElement('div')
 cabin.id='cabin'
 Object.assign(cabin.style,{
@@ -44,10 +45,8 @@ Object.assign(cabin.style,{
 })
 $('snow').before(cabin)
 cabin.append($('snow'),dash)
-pine.id='pine';dash.after(pine)
+const fir=pendant(cabin,dash.src)
 dash.style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,72% 27%,72% 45%,79% 45%,79% 27%,72% 27%,0 0)'
-pine.style.clipPath='inset(27% 21% 55% 72%)'
-pine.style.transformOrigin='75.44% 27%'
 let heat=1
 const gauges=instruments(level=>{heat=level})
 const toy=dashboardToy(cabin)
@@ -84,24 +83,14 @@ function suspension(s,dt,previousSpeed,direction){
 function sway({height,pitch,roll}){
   return {x:roll*.24,y:-(height*.55+pitch*.68),tilt:-roll*.72}
 }
-let swing=0,omega=0,depth=0,oldV=0
 function animateCabin(dt,input){
-  pine.hidden=third
   cabin.hidden=third
   if(!third){
     toy.draw()
     const {x,y,tilt}=sway(s.ride)
     cabin.style.transform=`translate3d(${x*innerHeight}px,${y*innerHeight}px,0) rotate(${tilt}rad) scale(1.075)`
   }
-  const side=Math.min(1,s.v/17)*steer*.36+s.slip*.41+Math.sin(s.d*2)*.012*Math.min(s.v/7,1)
-  depth+=(Math.max(-.13,Math.min(.1,(s.v-oldV)*.012/dt))-depth)*(1-Math.exp(-dt*6))
-  oldV=s.v
-  for(let t=dt;t>0;t-=.01){
-    const h=Math.min(t,.01)
-    omega+=((side-swing)*42-omega*3.4)*h
-    swing+=omega*h
-  }
-  pine.style.transform='rotate('+swing+'rad) scale('+(1+depth)+')'
+  fir(s,dt,!third)
   gauges(s,steer,input,dt,third)
 }
 const updateAudio=sound(radio())
