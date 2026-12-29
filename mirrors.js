@@ -1,3 +1,4 @@
+import {elevation,grade} from './terrain.js'
 // Both mirrors share one rear camera. The outer mirror samples its left shoulder.
 import {mirrorIce,condensation} from './glass.js?v=20';
 export function mirrors(T,scene,renderer){
@@ -58,8 +59,8 @@ export function mirrors(T,scene,renderer){
     if(elapsed<interval)return false;
     elapsed%=interval;
     const rear=2.36;
-    cam.position.set(s.x-rear*Math.sin(s.yaw),1.32+s.ride.height,-s.d+rear*Math.cos(s.yaw));
-    cam.rotation.set(-.10,Math.PI-s.yaw,0,'YXZ');
+    cam.position.set(s.x-rear*Math.sin(s.yaw),1.32+s.ride.height+elevation(s.d-rear*Math.cos(s.yaw)),-s.d+rear*Math.cos(s.yaw));
+    cam.rotation.set(-.10-grade(s.d)*Math.cos(s.yaw),Math.PI-s.yaw,0,'YXZ');
     const prev=renderer.getRenderTarget();
     try{
       renderer.setRenderTarget(target);renderer.render(scene,cam);

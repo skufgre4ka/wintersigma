@@ -1,3 +1,4 @@
+import {elevation} from './terrain.js'
 import {ground} from './route.js';
 
 // Fresh tire marks. Every wheel lays a ribbon of quads into a ring buffer.
@@ -112,7 +113,7 @@ export function ribbons(T,scene,road,{wheels:number,quads,step,reach}){
       const points=[-1,1].map(k=>{
         const px=x-uz*half*k,pz=z+ux*half*k;
         const height=ground(-pz,px-road(-pz));
-        return [px,height+(height?.035:.02),pz];
+        return [px,elevation(-pz)+height+(height?.035:.02),pz];
       });
       const edge={points,along:wheel.length+moved,slide,strength};
       if(!wheel.edge){wheel.edge={...edge,strength:0};wheel.last={x,z};wheel.length+=moved;return false}

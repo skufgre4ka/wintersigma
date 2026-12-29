@@ -1,3 +1,4 @@
+import {elevation,grade} from './terrain.js'
 import {lit,serviceSide} from './route.js'
 import {moonAt} from './sky.js'
 
@@ -96,7 +97,7 @@ export function lighting(T,scene,road) {
     for(const light of pools){
       const dx=x-light.position.x,dz=z-light.position.z,r2=dx*dx+dz*dz
       const power=light.intensity/(50+r2)*(1-T.MathUtils.smoothstep(r2,90,420))
-      const scale=h/Math.max(2,light.position.y-h)
+      const scale=h/Math.max(2,light.position.y-elevation(-z)-h)
       sx+=dx*power*scale;sz+=dz*power*scale;total+=power
     }
     // Headlights also cast a moving shadow behind forecourt posts and pumps.
@@ -117,7 +118,8 @@ export function lighting(T,scene,road) {
       return
     }
     m.visible=true
-    m.position.set(x+sx*.48,ground,z+sz*.48)
+    m.position.set(x+sx*.48,ground+elevation(-z-sz*.48),z+sz*.48)
+    m.rotation.x=Math.atan(grade(-m.position.z))
     m.rotation.y=yaw
     const cs=Math.cos(yaw),sn=Math.sin(yaw)
     m.scale.set((w+Math.abs(sx*cs-sz*sn))*1.28,1,(b+Math.abs(sz*cs+sx*sn))*1.15)
@@ -129,12 +131,13 @@ export function lighting(T,scene,road) {
   let adaptation
   return (s,weather=1,highBeam=false,fleet=[],dt=0)=>{
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
-    const height=.67+(s.ride?.height??0);
+    const baseY=elevation(s.d),slope=grade(s.d)
+    const height=baseY+.67+(s.ride?.height??0);
     const aim=highBeam?65:22;
     for(const beam of beams){
       const {side}=beam.userData,near=.56*side,far=highBeam?1.1*side:side<0?-1.5:2.6;
-      beam.position.set(s.x+2.05*dx-near*dz,height,-s.d+2.05*dz+near*dx);
-      beam.target.position.set(s.x+aim*dx-far*dz,highBeam?.16:side<0?-.14:-.04,-s.d+aim*dz+far*dx);
+      beam.position.set(s.x+2.05*dx-near*dz,height-slope*(2.05*dz+near*dx),-s.d+2.05*dz+near*dx);
+      beam.target.position.set(s.x+aim*dx-far*dz,baseY-slope*(aim*dz+far*dx)+(highBeam?.16:side<0?-.14:-.04),-s.d+aim*dz+far*dx);
     }
     nose.lerpVectors(beams[0].position,beams[1].position,.5)
     aimed.lerpVectors(beams[0].target.position,beams[1].target.position,.5)
@@ -157,19 +160,19 @@ export function lighting(T,scene,road) {
         const k=start+j,d=k*spacing+10,z=-d;
         const side=-serviceSide(d)||(k%4===3?-1:1);
         const x=road(d)+7.25*side,lx=x-3.15*side;
-        const slot=slots[j],warm=k%3!==2;
+        const slot=slots[j],warm=k%3!==2,y=elevation(d);
         slot.fault=(k%20+20)%20===7
         slot.on=lit(d)
         slot.power=+slot.on
         slot.halo.visible=slot.on
         const thick=slot.on?1:0
         slot.color.setHex(warm?0xffc383:0xc2d7ff);
-        box(pole,j*3,x,3.8,z,.18*thick,7.6*thick,.18*thick);
-        box(pole,j*3+1,x-1.6*side,7.48,z,3.25*thick,.11*thick,.11*thick);
-        box(pole,j*3+2,lx,7.42,z,.94*thick,.18*thick,.43*thick);
-        box(bulb,j,lx,7.27,z,thick,thick,thick);
+        box(pole,j*3,x,y+3.8,z,.18*thick,7.6*thick,.18*thick);
+        box(pole,j*3+1,x-1.6*side,y+7.48,z,3.25*thick,.11*thick,.11*thick);
+        box(pole,j*3+2,lx,y+7.42,z,.94*thick,.18*thick,.43*thick);
+        box(bulb,j,lx,y+7.27,z,thick,thick,thick);
         bulb.setColorAt(j,new T.Color(warm?0xffedb2:0xecf5ff));
-        slot.halo.position.set(lx,7.22,z+.24);
+        slot.halo.position.set(lx,y+7.22,z+.24);
         slot.halo.material.color.copy(slot.color);
         slot.halo.scale.setScalar(6+10*haze);
         slot.halo.material.opacity=.76;
@@ -217,7 +220,7 @@ export function lighting(T,scene,road) {
       lamp.across=offset*Math.cos(s.yaw)-along*dx
       lamp.ahead=offset*dx+along*Math.cos(s.yaw)
       lamp.warm=slot.color.r>slot.color.b
-      const height=slot.halo.position.y-1.26
+      const height=slot.halo.position.y-baseY-1.26
       const distance2=offset*offset+along*along+height*height
       const fade=1-T.MathUtils.smoothstep(distance2,68,280)
       lamp.strength=slot.power*fade*height*height/distance2
@@ -233,7 +236,7 @@ export function lighting(T,scene,road) {
     for(let n=0;n<2;n++){
       const slot=slots[n+1],light=lights[n];
       light.position.copy(slot.halo.position);
-      light.position.y=6.9;
+      light.position.y-=.32;
       light.color.copy(slot.color);
       const ahead=(start+1+n)*spacing+10-s.d;
       light.intensity=165*slot.power*T.MathUtils.smoothstep(ahead,-11,-6)*(1-T.MathUtils.smoothstep(ahead,38,51));

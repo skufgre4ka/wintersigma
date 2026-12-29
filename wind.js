@@ -1,3 +1,4 @@
+import {elevation} from './terrain.js'
 export function wind(T,scene){
   // The snow fills a block of air around the car, from the road up to the top
   // of the view, and wraps around as the car moves through it.
@@ -171,6 +172,6 @@ export function wind(T,scene){
     u.ahead.value.set(Math.sin(s.yaw),-Math.cos(s.yaw))
     u.stream.value=Math.min(1,Math.max(0,s.v*(s.direction??1)-2)/11)
     mat.uniforms.elapsed.value=time
-    flakes.position.set(s.x,1,-s.d)
+    flakes.position.set(s.x,1+elevation(s.d),-s.d)
   }
 }

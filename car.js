@@ -1,3 +1,4 @@
+import {elevation,grade} from './terrain.js'
 // Fillet the edge loops of a box while preserving planar panels.
 export function rounded(T,w,h,d,r){
   const geo=new T.BoxGeometry(w,h,d,5,5,5),p=geo.attributes.position,n=geo.attributes.normal;
@@ -375,8 +376,14 @@ export function car(T, scene){
       budget=frontShare=0;
       if(!root.visible)return;
     }
-    root.position.set(s.x,0,-s.d);
+    root.position.set(s.x,elevation(s.d),-s.d);
+    root.rotation.x=Math.atan(grade(s.d));
     root.rotation.y=-s.yaw;
+    // Spray coordinates use height above the tangent at the rear wheels.
+    const slope=grade(s.d)
+    spray.matrixAutoUpdate=false
+    spray.matrix.makeShear(0,0,0,0,0,-slope).setPosition(0,root.position.y-s.d*slope,0)
+    spray.matrixWorldNeedsUpdate=true
     body.position.y=s.ride?.height??0;
     body.rotation.set(s.ride?.pitch??0,0,s.ride?.roll??0);
     if(!visible)return;

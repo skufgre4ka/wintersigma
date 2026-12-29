@@ -1,28 +1,29 @@
+import {elevation,grade} from './terrain.js'
 import {startMenu} from './start.js'
 import {gearbox} from './gearbox.js?v=3'
 import {gamepad,press,turnWheel} from './controls.js'
 import {mobile} from './mobile.js?v=3'
-import {sound} from './sound.js?v=7'
-import {instruments} from './instruments.js?v=31'
+import {sound} from './sound.js?v=8'
+import {instruments} from './instruments.js?v=32'
 import {dashboardToy} from './toy.js?v=2'
 import {shaders} from './shaders.js?v=8'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=14'
+import {mirrors} from './mirrors.js?v=15'
 import * as T from './three.js'
 import {step as a} from './arcade.js'
 import {step as b} from './rwd.js'
 import {step as drift} from './drift.js'
 import {score} from './score.js'
-import {wind} from './wind.js?v=5'
-import {track} from './track.js?v=6'
+import {wind} from './wind.js?v=6'
+import {track} from './track.js?v=7'
 import {road,serviceLocation} from './route.js'
-import {forest} from './forest.js?v=6'
-import {lighting} from './light.js?v=11'
-import {traffic} from './traffic.js?v=12'
-import {car} from './car.js?v=4'
+import {forest} from './forest.js?v=7'
+import {lighting} from './light.js?v=12'
+import {traffic} from './traffic.js?v=13'
+import {car} from './car.js?v=5'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
-import {marks} from './marks.js?v=4'
+import {marks} from './marks.js?v=5'
 import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
@@ -243,6 +244,7 @@ const lateral=s.x-road(s.d)
 const access=station&&Math.abs(station.d-s.d)<32&&lateral*station.side>0
 const depth=access?0:Math.min(1,Math.max(0,(Math.abs(lateral)-3.65)/1.65))
 const ground=depth>.1?'slush':surface.value
+input.cover=ground
 physics[drifting?2:mode.selectedIndex](s,{...input,steer:direction*steer},h,drifting?1:grip,ground)
 // A spinning rear tyre packs a path. Keep its tread speed separate from body speed.
 const throttle=Math.min(1,input.gas*(input.drive||0))*(1-input.brake)*(1-s.handPressure)
@@ -284,9 +286,13 @@ orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1
 let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:0)
 const ride=s.ride
 const cameraMotion=third ? .32 : .28
-camera.position.set(s.x,(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.height*cameraMotion,-s.d)
+camera.position.set(s.x,elevation(s.d)+(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.height*cameraMotion,-s.d)
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
-const pitch=third?-.215+.065*Math.abs(Math.sin(orbit)):-.115
+// Keep the bonnet aligned with the grade. The chase camera sits on the
+// tangent behind the car, with extra clearance over convex crests.
+const slope=grade(s.d)*Math.cos(dir)
+if(third)camera.position.y+=Math.max(-6.3*slope,elevation(-camera.position.z)-elevation(s.d)-.18)
+const pitch=(third?-.215+.065*Math.abs(Math.sin(orbit)):-.115)+Math.atan(slope)
 camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
 // The jolt of a crash shakes the head, and the car around it moves along.
 s.jolt=s.jolt>.004?s.jolt*Math.exp(-dt*6.5):0
@@ -307,7 +313,11 @@ const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,
 scene.matrixWorldAutoUpdate=!reflect(s,dt)
 draw(look,third?null:drops,s,condensation,view)
 scene.matrixWorldAutoUpdate=true
-if(!launch.open)updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
+if(!launch.open){
+  input.heat=heat
+  input.highBeam=highBeam
+  updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
+}
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1
 animateCabin(dt,input);grain(dt)
 wipe=false

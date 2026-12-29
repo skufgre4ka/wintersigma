@@ -1,9 +1,10 @@
-import {bridge,kindAt,lakeAt,serviceSide,stopSide} from './route.js'
+import {elevation} from './terrain.js'
+import {bridge,ground,kindAt,lakeAt,serviceSide,stopSide} from './route.js'
 // A fixed seed keeps the forest in place when road segments are recycled.
 function random(seed){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 }
-function spruce(kind){
+export function spruce(kind){
   const c=document.createElement('canvas');
   c.width=448;c.height=1024;
   const g=c.getContext('2d'), r=random(3719+kind*3457);
@@ -178,7 +179,7 @@ export function forest(T,scene,road){
           h*=grown;w*=grown;
           const x=road(d)+side*away,b=batches[kind];
           b.mesh.setColorAt(b.trees.length,color.setScalar((.54+.46*r())*(1-.11*n)));
-          b.trees.push({x,d,w,h,phase:d*.23+x*.41,freq:1.1+9/h});
+          b.trees.push({x,d,w,h,y:elevation(d)+ground(d,side*away),phase:d*.23+x*.41,freq:1.1+9/h});
         }
       }
       for(const b of batches){
@@ -188,12 +189,12 @@ export function forest(T,scene,road){
     }
     for(const {mesh,trees} of batches){
       for(let j=0;j<trees.length;j++){
-        const {x,d,h,w,phase,freq}=trees[j];
+        const {x,d,h,w,y,phase,freq}=trees[j];
         const dx=s.x-x,dz=d-s.d,inv=1/Math.sqrt(dx*dx+dz*dz+.0001);
         const u=dx*inv,v=dz*inv;
         // Shear the vertical axis and shift its midpoint to anchor the roots.
         const bend=wind*h*(.031+.019*Math.sin(time*freq+phase)+.008*Math.sin(time*2.7-d*.16));
-        matrix.set(v*w,bend,u,x+bend*.5, 0,h,0,h*.5-.2, -u*w,0,v,-d, 0,0,0,1);
+        matrix.set(v*w,bend,u,x+bend*.5, 0,h,0,y+h*.5-.2, -u*w,0,v,-d, 0,0,0,1);
         mesh.setMatrixAt(j,matrix);
       }
       mesh.instanceMatrix.needsUpdate=true;

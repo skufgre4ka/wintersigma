@@ -1,3 +1,4 @@
+import {elevation} from './terrain.js'
 // Helpers for scenery built out of simple coloured shapes. A kit is one kind
 // of object drawn many times in a single call.
 import * as utils from './BufferGeometryUtils.js'
@@ -26,7 +27,7 @@ export function workshop(T,scene){
     scene.add(mesh)
     const set={mesh,put(x,y,z,yaw=0,color=0xffffff,sx=1,sy=1,sz=1,tilt=0){
       if(mesh.count>=room)return
-      pose.position.set(x,y,z);pose.rotation.set(tilt,yaw,0,'YXZ');pose.scale.set(sx,sy,sz);pose.updateMatrix()
+      pose.position.set(x,y+elevation(-z),z);pose.rotation.set(tilt,yaw,0,'YXZ');pose.scale.set(sx,sy,sz);pose.updateMatrix()
       mesh.setMatrixAt(mesh.count,pose.matrix);mesh.setColorAt(mesh.count++,tint.set(color))
     }}
     sets.push(set)
@@ -94,10 +95,11 @@ export function workshop(T,scene){
   const pool=canvas(64,64,g=>{const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(.4,'#777');r.addColorStop(1,'#000');g.fillStyle=r;g.fillRect(0,0,64,64)})
   // Light that windows throw on the snow.
   const glows=kit(new T.PlaneGeometry(11,8).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:pool,transparent:true,opacity:.3,depthWrite:false,fog:false,blending:T.AdditiveBlending}),48)
-  const wires=kit(new T.BoxGeometry(.022,.022,1),new T.MeshBasicMaterial({color:0x17171b}),90)
+  const wires=kit(new T.BoxGeometry(.022,.022,1),new T.MeshBasicMaterial({color:0x17171b}),360)
   function wire(ax,ay,az,bx,by,bz){
-    const x=bx-ax,y=by-ay,z=bz-az,flat=Math.hypot(x,z)
-    wires.put((ax+bx)/2,(ay+by)/2,(az+bz)/2,Math.atan2(x,z),0xffffff,1,1,Math.hypot(flat,y),-Math.atan2(y,flat))
+    const x=bx-ax,y=by-ay+elevation(-bz)-elevation(-az),z=bz-az,flat=Math.hypot(x,z)
+    const sag=(elevation(-az)+elevation(-bz))*.5-elevation(-(az+bz)*.5)
+    wires.put((ax+bx)/2,(ay+by)/2+sag,(az+bz)/2,Math.atan2(x,z),0xffffff,1,1,Math.hypot(flat,y),-Math.atan2(y,flat))
   }
   return {canvas,paint,box,ball,merge,kit,lamps,puffs,solid,glows,wire,clock,
     begin(){for(const {mesh} of sets)mesh.count=0},

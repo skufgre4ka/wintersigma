@@ -1,3 +1,4 @@
+import {elevation} from './terrain.js'
 // Snow dust whirled up behind moving traffic. Puffs are lit one by one by the
 // headlights and streetlights around them, and glow red next to the tail lamps.
 const count=360;
@@ -17,6 +18,7 @@ export function plume(T,scene){
     vertexShader:`
     attribute vec4 place;
     attribute vec4 tint;
+    attribute float height;
     varying vec4 shade;
     varying vec2 at;
     varying vec2 swirl;
@@ -28,7 +30,7 @@ export function plume(T,scene){
       at=position.xy;
       swirl=place.xz*.13+place.w;
       // Fade out at the ground and right in front of the eyes.
-      above=(inverse(viewMatrix)*view).y;
+      above=position.y*place.w+height;
       float away=-view.z;
       shade=tint;
       shade.a*=smoothstep(.7,3.2,away)*exp(-away*away*.00016);
@@ -54,6 +56,8 @@ export function plume(T,scene){
       #include <colorspace_fragment>
     }`
   });
+  const height=new T.InstancedBufferAttribute(new Float32Array(count),1).setUsage(T.DynamicDrawUsage);
+  geo.setAttribute('height',height);
   const mesh=new T.Mesh(geo,material);
   mesh.frustumCulled=false;mesh.renderOrder=1;
   scene.add(mesh);
@@ -85,16 +89,16 @@ export function plume(T,scene){
     }
   }
   // Light reaching a point, in the linear colours of the scene.
-  function light(p,s,out){
+  function light(p,s,out,yWorld){
     out[0]=.05;out[1]=.052;out[2]=.065;
     for(const lamp of s.lamps??[]){
-      const {x,y,z}=lamp.position,far=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;
+      const {x,y,z}=lamp.position,far=(x-p.x)**2+(y-yWorld)**2+(z-p.z)**2;
       const power=.085*lamp.intensity/(far+14)*Math.max(0,1-far/576);
       out[0]+=power*lamp.color.r;out[1]+=power*lamp.color.g;out[2]+=power*lamp.color.b;
     }
     for(const beam of [...s.beams??[],s.oncoming]){
       if(!beam?.intensity)continue;
-      ray.set(p.x,p.y,p.z).sub(beam.position);
+      ray.set(p.x,yWorld,p.z).sub(beam.position);
       const far=ray.length();
       if(far>beam.distance)continue;
       axis.copy(beam.target.position).sub(beam.position).normalize();
@@ -123,14 +127,16 @@ export function plume(T,scene){
       p.u=p.u*slow+(s.wind??0)*1.8*(1-slow);p.w*=slow;p.v=(p.v+.25)*slow-.25;
       p.x+=p.u*dt;p.y=Math.max(.08,p.y+p.v*dt);p.z+=p.w*dt;p.size+=p.grow*dt;
       const t=p.age/p.life;
-      light(p,s,colour);
-      place.setXYZW(n,p.x,p.y,p.z,p.size);
+      const yWorld=p.y+elevation(-p.z);
+      light(p,s,colour,yWorld);
+      height.setX(n,p.y);
+      place.setXYZW(n,p.x,yWorld,p.z,p.size);
       tint.setXYZW(n,...colour,p.alpha*Math.min(1,t*9)*(1-t)**1.4);
       puffs[n++]=p;
     }
     puffs.length=n;
     geo.instanceCount=n;mesh.visible=n>0;
-    place.needsUpdate=tint.needsUpdate=true;
+    height.needsUpdate=place.needsUpdate=tint.needsUpdate=true;
   };
   update.burst=burst;
   return update;

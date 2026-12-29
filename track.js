@@ -1,6 +1,7 @@
+import {elevation} from './terrain.js'
 import {GLTFLoader} from './GLTFLoader.js'
 import {bridge,ground,period,railed,serviceLocation,serviceSide,stations,stopAt,stopSide} from './route.js'
-import {scenery as countryside} from './scenery.js'
+import {scenery as countryside} from './scenery.js?v=2'
 
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
@@ -94,7 +95,7 @@ function roadside(T,scene,road){
   function put(template,d,offset,yaw){
     if(!template)return
     const object=template.clone()
-    object.position.set(road(d)+offset,0,-d)
+    object.position.set(road(d)+offset,elevation(d),-d)
     object.rotation.y=yaw
     nearby.add(object);return object
   }
@@ -289,7 +290,7 @@ export function track(T,scene,road){
     const geo=slot.geo,{position,color,uv}=geo.attributes;
     for(let r=0;r<rows;r++){
       const d=k*length+r*.5,center=road(d);
-      const service=serviceSide(d)||stopSide(d)
+      const service=serviceSide(d)||stopSide(d),height=elevation(d)
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
         const y=ground(d,x,service);
@@ -301,7 +302,7 @@ export function track(T,scene,road){
           shade=1-edge*(.025+.085*Math.sin(t*.72+x*2)+.05*Math.cos(t*2.5-x*4)+.27*Math.min(1,Math.max(0,(a-7)/3)));
         }
         if(y<-.2)shade*=Math.max(.5,1+y*.11)
-        position.setXYZ(p,center+x,y,-d);
+        position.setXYZ(p,center+x,height+y,-d);
         color.setXYZ(p,shade,shade,shade);
         uv.setXY(p,.5+Math.sign(x)*Math.min(a,7.98)/16,d/24);
       }
