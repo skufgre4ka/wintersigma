@@ -5,7 +5,7 @@ import {mobile} from './mobile.js?v=3'
 import {sound} from './sound.js?v=7'
 import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
-import {shaders} from './shaders.js?v=6'
+import {shaders} from './shaders.js?v=7'
 import {radio} from './radio.js?v=pages6'
 import {mirrors} from './mirrors.js?v=13'
 import * as T from './three.js'
@@ -16,14 +16,14 @@ import {score} from './score.js'
 import {wind} from './wind.js?v=4'
 import {track} from './track.js?v=5'
 import {road,serviceLocation} from './route.js'
-import {forest} from './forest.js?v=5'
+import {forest} from './forest.js?v=6'
 import {lighting} from './light.js?v=9'
-import {traffic} from './traffic.js?v=10'
+import {traffic} from './traffic.js?v=11'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
 import {marks} from './marks.js?v=4'
-import {warm} from './warm.js'
+import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js'
 import {glass,drops,condensation} from './glass.js?v=19'
@@ -101,13 +101,14 @@ for(const id of ['fm','deck','dial']){
 }
 const reflect=mirrors(T,scene,renderer)
 const bonnet=hood(T,scene)
-const vaz=loadVaz(T,updates[4],bonnet,model=>warm(renderer,model,camera,scene))
-// Scenery further down the road is prepared too, one kind of object at a time.
-;(async()=>{
-  for(const model of [updates[3].tree,updates[3].shards,...scene.children.filter(o=>o.isMesh)])await warm(renderer,model,camera,scene)
-})().catch(console.error)
+const warm=warming(T,renderer,scene,camera,draw.target)
+// Everything in the scene is prepared, seen or not yet. The second time, after
+// the car, picks up the models that were still loading.
+const ready=()=>warm(updates[3].tree,updates[3].shards,...scene.children.filter(o=>!o.isLight))
+const vaz=loadVaz(T,updates[4],bonnet,async model=>{await warm(model);await ready()})
 const blow=wind(T,scene)
 const imprint=marks(T,scene,road)
+ready().catch(console.error)
 let handTap=0,orbit=0
 let s,keys={},third=false,wipe=false,last=performance.now(),steer=0
 function reset(d=0){s={resetTraffic:true,d,x:road(d)+2.5,v:0,yaw:heading(d),slip:0,fuel:42};steer=0}

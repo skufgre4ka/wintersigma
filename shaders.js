@@ -126,7 +126,7 @@ export function shaders(T, renderer, scene, camera) {
   const beads=new T.Points(lenses,water)
   beads.frustumCulled=false;beads.renderOrder=1;post.add(beads)
   let lastFilm=-1
-  return (id,drops,ride,humidity,view)=>{
+  const draw=(id,drops,ride,humidity,view)=>{
     const offset=view.top+view.height*.5-.5
     uniforms.viewport.value.set(view.width,view.height,offset)
     uniforms.humidity.value=drops?humidity.strength:0
@@ -170,4 +170,6 @@ export function shaders(T, renderer, scene, camera) {
     finally{renderer.setRenderTarget(previous);}
     renderer.render(post,flat);
   };
+  draw.target=target;
+  return draw;
 }
