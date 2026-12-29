@@ -17,12 +17,13 @@ import {wind} from './wind.js?v=4'
 import {track} from './track.js?v=5'
 import {road,serviceLocation} from './route.js'
 import {forest} from './forest.js?v=6'
-import {lighting} from './light.js?v=9'
+import {lighting} from './light.js?v=10'
 import {traffic} from './traffic.js?v=11'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
 import {marks} from './marks.js?v=4'
+import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js'
@@ -30,10 +31,7 @@ import {glass,drops,condensation} from './glass.js?v=19'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
-// Far away the haze itself sinks into the night sky, so nothing is seen being
-// cut off by the limit of the view.
-T.ShaderChunk.fog_fragment=T.ShaderChunk.fog_fragment.replace(/fogColor,\s*fogFactor/,
-  `mix(fogColor,linearToOutputTexel(vec4(${scene.background.toArray().map(v=>v.toFixed(6))},1.)).rgb,smoothstep(85.,215.,vFogDepth)),fogFactor`)
+horizon(T)
 const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
 const draw=shaders(T,renderer,scene,camera)
@@ -106,7 +104,7 @@ const warm=warming(T,renderer,scene,camera,draw.target)
 // the car, picks up the models that were still loading.
 const ready=()=>warm(updates[3].tree,updates[3].shards,...scene.children.filter(o=>!o.isLight))
 const vaz=loadVaz(T,updates[4],bonnet,async model=>{await warm(model);await ready()})
-const blow=wind(T,scene)
+const blow=wind(T,scene),firmament=heavens(T,scene)
 const imprint=marks(T,scene,road)
 ready().catch(console.error)
 let handTap=0,orbit=0
@@ -270,6 +268,7 @@ suspension(s,h,previousSpeed,direction)
 }
 recover(dt)
 scene.fog.density=.012
+firmament(s,dt,w)
 hit=updates[3](s,dt,oldD,oldX,snow)||hit
 score(s,dt,hit)
 s.fuel=Math.max(0,s.fuel-Math.abs(s.v)*dt*(.000035+(input.gas ? .000065 : 0)))

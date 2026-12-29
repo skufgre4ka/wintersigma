@@ -36,7 +36,19 @@ export function lake(T,scene,shop,house){
   const index=[]
   for(let r=0;r<rows-1;r++)for(let c=0;c<across.length-1;c++){const p=r*across.length+c,q=p+across.length;index.push(p,p+1,q,p+1,q+1,q)}
   sheet.setIndex(index)
-  const surface=new T.Mesh(sheet,new T.MeshLambertMaterial({map,side:T.DoubleSide,emissive:0x101a26}))
+  const icy=new T.MeshLambertMaterial({map,side:T.DoubleSide,emissive:0x101a26})
+  // The moon lies on the bare ice as a long path of light, broken by snow.
+  icy.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 back=normalize(vSkyRay);back.y=-back.y;
+      vec4 moon=skyline[5];
+      vec2 way=normalize(back.xz),to=normalize(moon.xz);
+      float aside=(way.x*to.y-way.y*to.x)/(.028+.05*back.y),rise=(back.y-moon.y)/(back.y<moon.y?.34:.1);
+      float bare=1.-smoothstep(.05,.2,diffuseColor.g);
+      if(dot(way,to)>0.)outgoingLight+=vec3(.8,.85,.95)*moon.w*exp(-aside*aside-rise*rise)*(.09+.5*bare);
+      #include <opaque_fragment>`)
+  }
+  const surface=new T.Mesh(sheet,icy)
   surface.frustumCulled=false;surface.visible=false;scene.add(surface)
 
   // A light smeared across the ice towards the viewer.

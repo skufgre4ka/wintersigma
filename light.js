@@ -1,9 +1,11 @@
 import {lit,serviceSide} from './route.js'
+import {moonAt} from './sky.js'
 // Winter sodium lamps and switchable headlights. All light slots are recycled.
 export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
   const moon=new T.DirectionalLight(0xbec9eb,.105);
-  moon.position.set(-15,18,8);
+  // From the side of the moon, but steeper, or the road would stay dark.
+  moon.position.set(moonAt[0]*20,14,moonAt[2]*20);
   scene.add(sky,moon);
   // Left and right headlight. The right one reaches further along the verge.
   const beams=[-1,1].map(side=>{
@@ -154,7 +156,8 @@ export function lighting(T,scene,road) {
     // Away from streetlights the eye adapts: headlights and sky look brighter.
     let near=0
     for(const slot of slots)if(slot.on)near=Math.max(near,1-T.MathUtils.smoothstep(Math.abs(slot.halo.position.z+s.d),25,85))
-    const dark=1-near
+    const dark=s.dark=1-near
+    moon.intensity=.07+.12*(s.moon??0)*(.5+.5*dark)
     sky.intensity=ambient*(1+.75*dark)
     for(const beam of beams)beam.intensity=(highBeam?52:20)*(1+.9*dark)
     const pumps=scene.userData.pumps,stop=scene.userData.stopLamp
