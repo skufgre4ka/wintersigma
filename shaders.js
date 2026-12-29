@@ -10,7 +10,7 @@ export function shaders(T, renderer, scene, camera) {
   });
   const sources=Array.from({length:4},()=>new T.Vector3())
   const uniforms={
-    sources:{value:sources},inside:{value:false},
+    wake:{value:0},exposure:{value:0},sources:{value:sources},inside:{value:false},
     imageMap:{value:target.texture},
     texel:{value:new T.Vector2()},
     viewport:{value:new T.Vector3()},film:{value:null},humidity:{value:0},pose:{value:new T.Vector4()},aspect:{value:1},
@@ -47,7 +47,7 @@ export function shaders(T, renderer, scene, camera) {
       uniform bool inside;
       uniform vec3 sources[4];
       varying vec3 shine[4];
-      uniform float aspect,humidity;
+      uniform float aspect,humidity,wake,exposure;
       vec3 sampleAt(vec2 uv){return texture2D(imageMap,uv).rgb;}
       void main(){
         vec3 c=sampleAt(coord);
@@ -57,6 +57,10 @@ export function shaders(T, renderer, scene, camera) {
           c+=clamp(.24*(c-.25*near4),vec3(-.011),vec3(.039));
         }
         if(inside){
+          // Distant contrast briefly disappears in airborne powder. The
+          // dark adaptation recovers more slowly than a passing headlight.
+          float veil=wake*.32*(1.-smoothstep(.05,.46,abs(coord.y-.51)));
+          c=mix(c,vec3(.29,.31,.34),veil)*(1.-.24*exposure);
           vec2 pos=(coord-.5)*vec2(aspect,-1.)-pose.xy-vec2(0.,viewport.z);
           vec2 uv=vec2(.5,.5)+mat2(pose.z,-pose.w,pose.w,pose.z)*pos/vec2(aspect,1.)/viewport.xy/1.075;
           uv.y*=720./560.;
@@ -176,13 +180,25 @@ export function shaders(T, renderer, scene, camera) {
         if(halo.visible)add(halo,beam.userData.glow*1.55)
       }
     }
+    let incoming=0
+    for(let i=0;i<used;i++){
+      const source=sources[i]
+      const centre=1-T.MathUtils.smoothstep(Math.abs(source.x-.5),.09,.5)
+      incoming=Math.max(incoming,source.z*centre*.76)
+    }
+    const dt=Math.max(0,Math.min(.1,s.time-(s.eyeTime??s.time)))
+    s.eyeTime=s.time
+    const eye=s.eye??0
+    s.eye=eye+(Math.min(1,incoming)-eye)*-Math.expm1(-dt*(incoming>eye?7:1.55))
+    uniforms.exposure.value=s.eye
+    uniforms.wake.value=s.spray?.cloud??0
     for(const lamp of s.streetLamps){
       if(used===sources.length)break
       if(lamp.on)add(lamp.halo,lamp.power)
     }
   }
   const draw=(id,drops,s,humidity,view)=>{
-    const ride=s.ride
+    const pose=s.cabinPose
     uniforms.inside.value=!!drops
     const offset=view.top+view.height*.5-.5
     uniforms.viewport.value.set(view.width,view.height,offset)
@@ -198,18 +214,18 @@ export function shaders(T, renderer, scene, camera) {
         lastFilm=humidity.version
       }
       uniforms.aspect.value=innerWidth/innerHeight
-      uniforms.pose.value.set(ride.roll*.24,-ride.height*.55-ride.pitch*.68,Math.cos(-ride.roll*.72),Math.sin(-ride.roll*.72))
+      uniforms.pose.value.set(pose.x,pose.y,Math.cos(pose.tilt),Math.sin(pose.tilt))
     }
     let count=0
     if(drops?.length){
       renderer.getDrawingBufferSize(size)
-      const tilt=-ride.roll*.72,cs=Math.cos(tilt),sn=Math.sin(tilt)
+      const tilt=pose.tilt,cs=Math.cos(tilt),sn=Math.sin(tilt)
       const ratio=innerHeight/innerWidth
       for(const a of drops){
         if(a.melt>0||a.y>421||a.x<374||a.y<95)continue
         const x=(a.x/720-1)*1.075*view.width,y=(a.y/360-1)*1.075*view.height
-        centers.setXYZ(count,cs*x-sn*y*ratio+ride.roll*.48*ratio,
-          -sn*x/ratio-cs*y-2*offset+2*(ride.height*.55+ride.pitch*.68),
+        centers.setXYZ(count,cs*x-sn*y*ratio+2*pose.x*ratio,
+          -sn*x/ratio-cs*y-2*(offset+pose.y),
           Math.max(1.5,a.r*size.y*view.height/720*2.52))
         shapes.setXY(count++,a.seed,Math.min(1,(a.speed||0)/55))
       }

@@ -133,11 +133,12 @@ export function lighting(T,scene,road) {
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
     const baseY=elevation(s.d),slope=grade(s.d)
     const height=baseY+.67+(s.ride?.height??0);
+    const bodyPitch=(s.ride?.pitch??0)*.46
     const aim=highBeam?65:22;
     for(const beam of beams){
       const {side}=beam.userData,near=.56*side,far=highBeam?1.1*side:side<0?-1.5:2.6;
       beam.position.set(s.x+2.05*dx-near*dz,height-slope*(2.05*dz+near*dx),-s.d+2.05*dz+near*dx);
-      beam.target.position.set(s.x+aim*dx-far*dz,baseY-slope*(aim*dz+far*dx)+(highBeam?.16:side<0?-.14:-.04),-s.d+aim*dz+far*dx);
+      beam.target.position.set(s.x+aim*dx-far*dz,baseY+aim*bodyPitch-slope*(aim*dz+far*dx)+(highBeam?.16:side<0?-.14:-.04),-s.d+aim*dz+far*dx);
     }
     nose.lerpVectors(beams[0].position,beams[1].position,.5)
     aimed.lerpVectors(beams[0].target.position,beams[1].target.position,.5)

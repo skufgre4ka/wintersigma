@@ -1,34 +1,37 @@
+import {wake,fogDensity} from './visibility.js'
+import {contact} from './snowpack.js'
+import {roadForces,suspension} from './ride.js'
 import {elevation,grade} from './terrain.js'
 import {startMenu} from './start.js'
-import {gearbox} from './gearbox.js?v=3'
+import {gearbox} from './gearbox.js?v=4'
 import {gamepad,press,turnWheel} from './controls.js'
 import {mobile} from './mobile.js?v=3'
 import {sound} from './sound.js?v=8'
-import {instruments} from './instruments.js?v=32'
+import {instruments} from './instruments.js?v=33'
 import {dashboardToy} from './toy.js?v=2'
-import {shaders} from './shaders.js?v=8'
+import {shaders} from './shaders.js?v=9'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=15'
+import {mirrors} from './mirrors.js?v=16'
 import * as T from './three.js'
-import {step as a} from './arcade.js'
-import {step as b} from './rwd.js'
-import {step as drift} from './drift.js'
+import {step as a} from './arcade.js?v=64'
+import {step as b} from './rwd.js?v=64'
+import {step as drift} from './drift.js?v=64'
 import {score} from './score.js'
-import {wind} from './wind.js?v=6'
-import {track} from './track.js?v=7'
+import {wind} from './wind.js?v=7'
+import {track} from './track.js?v=8'
 import {road,serviceLocation} from './route.js'
 import {forest} from './forest.js?v=7'
-import {lighting} from './light.js?v=12'
-import {traffic} from './traffic.js?v=13'
-import {car} from './car.js?v=5'
-import {loadVaz} from './vaz.js?v=4'
+import {lighting} from './light.js?v=13'
+import {traffic} from './traffic.js?v=14'
+import {car} from './car.js?v=6'
+import {loadVaz} from './vaz.js?v=5'
 import {hood} from './hood.js?v=2'
-import {marks} from './marks.js?v=5'
+import {marks} from './marks.js?v=6'
 import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js?v=2'
-import {glass,drops,condensation} from './glass.js?v=20'
+import {glass,drops,condensation} from './glass.js?v=21'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
@@ -49,44 +52,18 @@ dash.style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,72% 27%,72%
 let heat=1
 const gauges=instruments(level=>{heat=level})
 const toy=dashboardToy(cabin)
-// Sample the packed snow along the route and respond to acceleration.
-// Integrate alongside the chassis, even when the render rate changes.
-function suspension(s,dt,previousSpeed,direction){
-  if(!s.ride){
-    s.ride={height:0,pitch:0,roll:0,verticalSpeed:0,pitchSpeed:0,rollSpeed:0}
-  }
-  const ride=s.ride
-  const speed=s.v
-  const lateral=speed*(s.courseRate??0)
-  const longitudinal=direction*(speed-previousSpeed)/dt
-  const offset=s.x-road(s.d)
-  const roughness=Math.min(1,speed/12)*(1+.45*Math.max(0,Math.abs(offset)-3.4))
-  const ripple=s.d*.42+offset*.24
-  const bumps=Math.sin(ripple)+.34*Math.sin(s.d*.78-offset*.52)
-  const uneven=Math.sin(s.d*.59+offset*.7)+.25*Math.cos(s.d*.91)
-  const height=roughness*(.009*bumps+.0015*Math.sin(s.d*1.15))
-  const pitch=.022*Math.tanh(longitudinal/7)+roughness*.004*uneven
-  const roll=.049*Math.tanh(lateral/7)+roughness*.004*bumps
-
-  // The springs settle after the driver straightens the wheel or stops.
-  ride.verticalSpeed+=(25*25*(height-ride.height)-36*ride.verticalSpeed)*dt
-  ride.pitchSpeed+=(19*19*(pitch-ride.pitch)-25*ride.pitchSpeed)*dt
-  ride.rollSpeed+=(15*15*(roll-ride.roll)-18*ride.rollSpeed)*dt
-  ride.height+=ride.verticalSpeed*dt
-  ride.pitch+=ride.pitchSpeed*dt
-  ride.roll+=ride.rollSpeed*dt
-  toy(ride,dt)
-}
 // The driver's head follows only part of the movement of the car.
 // The cabin and the bonnet share this motion. Shifts are in window heights.
-function sway({height,pitch,roll}){
-  return {x:roll*.24,y:-(height*.55+pitch*.68),tilt:-roll*.72}
+function sway({height,pitch,roll},head){
+  const x=roll*.24-head.look*.43
+  const y=-height*.55-pitch*.68+head.nod*.45
+  return {x,y,tilt:-roll*.72-head.lean*.34}
 }
 function animateCabin(dt,input){
   cabin.hidden=third
   if(!third){
     toy.draw()
-    const {x,y,tilt}=sway(s.ride)
+    const {x,y,tilt}=s.cabinPose
     cabin.style.transform=`translate3d(${x*innerHeight}px,${y*innerHeight}px,0) rotate(${tilt}rad) scale(1.075)`
   }
   fir(s,dt,!third)
@@ -111,8 +88,18 @@ ready().catch(console.error)
 let handTap=0,orbit=0
 let s,keys={},third=false,wipe=false,last=performance.now(),steer=0
 function reset(d=0){s={resetTraffic:true,d,x:road(d)+2.5,v:0,yaw:heading(d),slip:0,fuel:42};steer=0}
-// ?km=2.3 starts the drive further down the road.
-reset(1000*Math.max(0,+new URLSearchParams(location.search).get('km')||0));s.fuel=42
+// Optional route links set the same controls as the start menu.
+const routeOptions=new URLSearchParams(location.search)
+const km=Number(routeOptions.get('km'))
+reset(Number.isFinite(km)&&km>0&&km<100000?km*1000:0)
+for(const [id,names] of Object.entries({
+  weather:['clear','snow','blizzard','storm','auto'],
+  air:['auto','calm','medium','strong'],
+  surface:['snow','ice','slush']
+})){
+  const choice=names.indexOf(routeOptions.get(id))
+  if(choice>=0)$(id).selectedIndex=choice
+}
 const view={width:1,height:1,top:0}
 function size(){
   const w=innerWidth,h=innerHeight
@@ -240,12 +227,9 @@ let h=Math.min(t,1/120)
 const drifting=s.dazed>0||mode.selectedIndex===2
 steer=turnWheel(steer,input.steer,s,h,drifting,input.analog)
 const previousSpeed=s.v
-const lateral=s.x-road(s.d)
-const access=station&&Math.abs(station.d-s.d)<32&&lateral*station.side>0
-const depth=access?0:Math.min(1,Math.max(0,(Math.abs(lateral)-3.65)/1.65))
-const ground=depth>.1?'slush':surface.value
-input.cover=ground
-physics[drifting?2:mode.selectedIndex](s,{...input,steer:direction*steer},h,drifting?1:grip,ground)
+const {depth,cover}=contact(s,surface.value)
+input.cover=cover
+physics[drifting?2:mode.selectedIndex](s,{...input,steer:direction*steer},h,drifting?1:grip,surface.value)
 // A spinning rear tyre packs a path. Keep its tread speed separate from body speed.
 const throttle=Math.min(1,input.gas*(input.drive||0))*(1-input.brake)*(1-s.handPressure)
 const spin=depth*throttle*Math.max(0,1-s.v/6)
@@ -261,17 +245,19 @@ if(depth){
   s.wheelSpin=Math.max(s.wheelSpin||0,spin)
   s.rpm=Math.max(s.rpm||0,900+spin*3350)
 }
-s.x+=direction*Math.sin(s.yaw-s.slip)*s.v*h;s.d+=direction*Math.cos(s.yaw-s.slip)*s.v*h
+roadForces(s,input,h,previousSpeed)
 let dx=s.x-road(s.d)
 const forecourt=station&&Math.abs(station.d-s.d)<32&&dx*station.side>5
 const edge=forecourt?29:5.45
 if(Math.abs(dx)>edge){hit=true;s.x=road(s.d)+Math.sign(dx)*edge;s.v*=Math.exp(-2*h);s.yaw+=(heading(s.d)-s.yaw)*h*8;s.slip*=1-h*9}
-suspension(s,h,previousSpeed,direction)
+suspension(s,h,previousSpeed)
+toy(s.ride,h)
 }
 recover(dt)
-scene.fog.density+=([.010,.013,.019,.027][w]-scene.fog.density)*(1-Math.exp(-dt*.9))
+scene.fog.density+=(fogDensity(s,w)-scene.fog.density)*(1-Math.exp(-dt*1.45))
 firmament(s,dt,w)
 hit=updates[3](s,dt,oldD,oldX,snow)||hit
+wake(s,updates[3].fleet,dt,snow,surface.value)
 score(s,dt,hit)
 s.fuel=Math.max(0,s.fuel-Math.abs(s.v)*dt*(.000035+(input.gas ? .000065 : 0)))
 const atPump=station&&Math.abs(station.d-s.d)<15&&Math.abs(stationOffset-station.side*19)<8&&s.v<1.2
@@ -283,17 +269,23 @@ blow(s,dt,w,$('air').selectedIndex)
 s.steer=steer;s.hand=input.hand
 updates[0](s,surface.value);updates[1](s);updates[2](s,w,highBeam,updates[3].fleet,dt);updates[4](s,dt,third,input.brake||input.hand)
 orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1-Math.exp(-dt*6))
-let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:0)
+let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:s.head.look)
 const ride=s.ride
 const cameraMotion=third ? .32 : .28
+const {lean,nod,idle}=s.head
 camera.position.set(s.x,elevation(s.d)+(third?2.65-.85*Math.abs(Math.sin(orbit)):1.26)+ride.height*cameraMotion,-s.d)
+if(!third){
+  camera.position.x-=lean*Math.cos(dir)
+  camera.position.z-=lean*Math.sin(dir)
+  camera.position.y+=idle
+}
 if(third){camera.position.x-=Math.sin(dir)*6.3;camera.position.z+=Math.cos(dir)*6.3}
 // Keep the bonnet aligned with the grade. The chase camera sits on the
 // tangent behind the car, with extra clearance over convex crests.
 const slope=grade(s.d)*Math.cos(dir)
 if(third)camera.position.y+=Math.max(-6.3*slope,elevation(-camera.position.z)-elevation(s.d)-.18)
 const pitch=(third?-.215+.065*Math.abs(Math.sin(orbit)):-.115)+Math.atan(slope)
-camera.rotation.set(pitch+ride.pitch*cameraMotion,-dir,ride.roll*cameraMotion,'YXZ')
+camera.rotation.set(pitch+ride.pitch*cameraMotion+(third?0:nod+idle*.4),-dir,ride.roll*cameraMotion-(third?0:lean*.34),'YXZ')
 // The jolt of a crash shakes the head, and the car around it moves along.
 s.jolt=s.jolt>.004?s.jolt*Math.exp(-dt*6.5):0
 if(s.jolt){
@@ -302,12 +294,13 @@ if(s.jolt){
   camera.rotation.y+=.014*s.jolt*Math.sin(beat*57+1)
   camera.rotation.z+=.02*s.jolt*Math.sin(beat*63+2)
 }
-bonnet.update(s,camera,sway(ride),view.top+view.height*.5-.5,!third,dt,snow)
+s.cabinPose=sway(ride,s.head)
+bonnet.update(s,camera,s.cabinPose,view.top+view.height*.5-.5,!third,dt,snow)
 imprint(s,dt,snow)
 vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
 const look=$('look').selectedIndex
 ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);$('dash').hidden=third
-const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat)
+const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat,s.spray)
 // The mirrors go first: they borrow a corner of the canvas that is drawn next.
 // Nothing moves in between, so the world matrices are still valid.
 scene.matrixWorldAutoUpdate=!reflect(s,dt)

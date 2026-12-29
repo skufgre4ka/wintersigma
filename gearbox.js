@@ -149,7 +149,7 @@ export function gearbox(){
     const load=throttle*(1-.94*clutch)
     const idle=890+24*Math.sin(elapsed*8.3)+17*Math.sin(elapsed*17.2)
     const coupled=shaft(speed)*ratio(gear)
-    const target=free?idle+load*5530:Math.min(6650,Math.max(idle+load*1100,coupled*(1+.13*spin)+spin*540))
+    const target=free?idle+load*5530:Math.min(6650,Math.max(idle+load*1100,coupled*(1+.13*spin)+spin*540+shaft(s.freeSpin||0)*ratio(gear)))
     rpm+=(target-rpm)*(-Math.expm1(-dt*(free?5:shift?10:14)))
     s.gear=gear;s.rpm=rpm;s.shift=clutch;s.manual=manual;s.shiftingHand=manual&&(!!drag||shift>0)
     const torque=gear<0?.65:[0,1.08,1,.96,.91,.86][gear]

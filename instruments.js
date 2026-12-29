@@ -1,4 +1,4 @@
-import {cockpit} from './cockpit.js'
+import {cockpit} from './cockpit.js?v=2'
 // Native artwork coordinates shared by the instruments, wheel and hands.
 export function instruments(setHeat){
   const dash=document.getElementById('dash'),layer=document.createElement('canvas');

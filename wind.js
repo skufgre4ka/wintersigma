@@ -156,6 +156,8 @@ export function wind(T,scene){
     // comes from ahead. Only a blizzard pushes it noticeably to the side.
     const push=air*(1.5+1.7*Math.abs(air))
     sideways+=push*dt;headway+=Math.abs(push)*.35*dt
+    s.windTravel=sideways
+    s.spindrift=Math.min(1,Math.abs(push)*.17)*[.19,.47,.81,1][w]
     fallDistance+=(1.1+Math.abs(air)*2)*dt
     geo.setDrawRange(0,counts[w])
     mat.uniforms.flakeScale.value=w===3?1.22:.86

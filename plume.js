@@ -63,16 +63,17 @@ export function plume(T,scene){
   scene.add(mesh);
 
   const puffs=[],ray=new T.Vector3(),axis=new T.Vector3();
-  function spawn(a){
+  function spawn(a,snow){
     const {g}=a,yaw=g.rotation.y,sin=Math.sin(yaw),cos=Math.cos(yaw);
     const side=Math.random()<.5?-1:1;
     const across=side*(.45+.4*Math.random()),along=-1.5-.8*Math.random();
     const out=side*(.2+.9*Math.random()),drag=a.speed*(.3+.3*Math.random());
+    const sheet=snow*Math.min(1,a.speed/18);
     puffs.push({
       car:a,age:0,life:1+1.1*Math.random(),
       x:g.position.x+across*cos+along*sin,y:.1+.25*Math.random(),z:g.position.z-across*sin+along*cos,
-      u:out*cos+drag*sin,v:.5+1.1*Math.random(),w:-out*sin+drag*cos,
-      size:.3+.25*Math.random(),grow:.75+.6*Math.random(),alpha:.32+.22*Math.random()
+      u:out*cos*(1+sheet)+drag*sin,v:.5+(1.1+sheet)*Math.random(),w:-out*sin*(1+sheet)+drag*cos,
+      size:.3+.25*Math.random(),grow:.75+.6*Math.random()+sheet,alpha:.32+.22*Math.random()
     });
   }
   // Snow thrown up by a crash or knocked off a roof.
@@ -117,7 +118,7 @@ export function plume(T,scene){
       // Fresh snow is loose. In clear weather only the packed dust is left.
       const rate=a.g.visible&&Math.abs(a.d-s.d)<130?52*Math.min(1.3,(a.speed/14)**2)*(.6+.6*snow):0;
       a.dust=Math.min(6,(a.dust??0)+rate*dt);
-      for(;a.dust>=1;a.dust--)if(puffs.length<count)spawn(a);
+      for(;a.dust>=1;a.dust--)if(puffs.length<count)spawn(a,snow);
     }
     const slow=Math.exp(-dt*1.5);
     let n=0;

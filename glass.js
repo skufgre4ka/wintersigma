@@ -284,7 +284,7 @@ function sweep(blade,a,b,finish){
     else pending[count++]=snow;
   }
   pending.length=count;
-  if(blade.load.length){
+  if(blade.load.length||salt>.025){
     // Thin wet trails follow fixed points along the rubber.
     const start=pose(x,a);
     for(const offset of [-122,-116,-45,74,78,139]){
@@ -292,7 +292,7 @@ function sweep(blade,a,b,finish){
       const dy=start.cy-pivotY+offset*Math.sin(start.rubber);
       const from=Math.atan2(dy,dx);
       const moisture=.5+.5*Math.sin(5*b+offset*.13);
-      wet.strokeStyle='rgba(220,229,240,'+(.015+.055*moisture)+')';
+      wet.strokeStyle=(salt>.1?'rgba(181,165,144,':'rgba(220,229,240,')+(.015+(.055+.09*salt)*moisture)+')';
       wet.lineWidth=offset===-45||offset===74?3.5:1.2;
       wet.beginPath();
       wet.arc(x,pivotY,Math.hypot(dx,dy),from,from+b-a,b<a);
@@ -300,7 +300,7 @@ function sweep(blade,a,b,finish){
     }
     if(finish){
       frost.globalCompositeOperation='source-over';
-      snowLine(frost,blade,b,Math.sign(b-a),true);
+      if(blade.load.length)snowLine(frost,blade,b,Math.sign(b-a),true);
       blade.load.length=0;
       frost.globalCompositeOperation='destination-out';
     }
@@ -342,15 +342,43 @@ function blade(c,x,a,look){
   c.restore();
 }
 let deposits=0
-export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
+// Slush hits the outside layer. The existing swept polygons remove the
+// splashes and the refracting beads together, leaving thin dirty arcs.
+let sprayCarry=0,salt=0
+function splash(spray,dt){
+  salt*=Math.exp(-dt*.44)
+  if(!spray?.strength)return
+  const {strength,side,wet:water}=spray
+  salt=Math.min(1,salt+dt*strength*water*4)
+  deposits=Math.min(1,deposits+dt*strength*5)
+  sprayCarry+=dt*strength*670
+  frost.save()
+  while(sprayCarry>=1){
+    sprayCarry--
+    const x=820+side*272+(Math.random()-.5)*675
+    const y=415-255*Math.random()**1.65
+    const r=1+Math.random()**3*9
+    frost.globalAlpha=.16+Math.random()*.37
+    frost.fillStyle=Math.random()<water?'#827366':'#d7e1eb'
+    frost.beginPath()
+    frost.ellipse(x,y,r*.64,r*1.5,side*.77,0,Math.PI*2)
+    frost.fill()
+    if(r>4&&drops.length<125)drops.push({x,y,r:Math.min(4.2,r*.46),seed:Math.random()*6.28,melt:0})
+  }
+  frost.restore()
+}
+
+export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null){
   deposits=Math.min(1,deposits+dt*snow*(.37+.016*speed+.09*Math.abs(wind)))
   if(!snow)deposits=Math.max(0,deposits-dt*.3)
-  if(auto&&deposits>=1&&snow>0)wipe=true
+
   if(!frost){
     prepare();
     for(let n=0;n<440*snow;n++)impact(n%3===0);
     for(let n=0;n<330*snow;n++){deposit(ice);deposit(innerIce);}
   }
+  splash(spray,dt)
+  if(auto&&deposits>=1&&(snow>0||salt>.025))wipe=true
   if(wipe && phase>=1){phase=0;deposits=0}
   water(dt,heat,snow)
   age+=dt;

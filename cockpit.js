@@ -1,5 +1,5 @@
 import * as T from './three.js'
-import {rounded} from './car.js?v=5'
+import {rounded} from './car.js?v=6'
 import {mergeGeometries} from './BufferGeometryUtils.js'
 
 // Coordinates on the original dashboard are the calibration plate at z=0.

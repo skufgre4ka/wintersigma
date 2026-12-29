@@ -1,6 +1,6 @@
 import {elevation,grade} from './terrain.js'
 // Both mirrors share one rear camera. The outer mirror samples its left shoulder.
-import {mirrorIce,condensation} from './glass.js?v=20';
+import {mirrorIce,condensation} from './glass.js?v=21';
 export function mirrors(T,scene,renderer){
   const outer=new Path2D('M81 341 Q81 306 95 305 Q141 298 189 301 Q203 302 202 322 L202 359 Q202 371 189 372 L95 375 Q80 375 81 358Z');
   const dash=document.getElementById('dash'),layer=document.createElement('canvas');

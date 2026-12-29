@@ -363,7 +363,7 @@ export function car(T, scene){
   let next=0,budget=0,frontShare=0,frontSide=1,rearSide=1,live=0;
   let replacement
   function update(s,dt,visible,brake){
-    if(!replacement)roll(s.v*dt*(s.direction||1),s.steer,!!s.hand,(s.snowSpin||0)*dt*(s.direction||1));
+    if(!replacement)roll(s.v*dt*(s.direction||1),s.steer,!!s.hand,((s.snowSpin||0)+(s.freeSpin||0))*dt*(s.direction||1));
     // Out of the scene, its hundreds of parts cost nothing per frame.
     if(root.visible!==visible||!visible===!!root.parent){
       root.visible=visible
