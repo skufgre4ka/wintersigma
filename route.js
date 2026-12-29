@@ -33,7 +33,10 @@ export function stopSide(d){
 
 // Scenery changes every few hundred metres. The order is fixed, details vary.
 export const section=560
-const order=['forest','lake','village','field','town','birch','forest','field','village','birch','forest','lake','field','birch']
+// Four or five kilometres of open country lie between a village and the next.
+const order=['forest','lake','birch','field','forest','village','birch','field','forest','birch','lake','forest',
+  'field','town','birch','field','forest','birch','lake','field','village','birch','forest','field']
+const unlit=[8,16]
 export const kindOf=k=>order[(k%order.length+order.length)%order.length]
 export const kindAt=d=>kindOf(Math.floor(d/section))
 export const lean=d=>Math.atan((road(d-3)-road(d+3))/6)
@@ -86,7 +89,7 @@ export function lit(d){
   if(serviceLocation(d)||serviceLocation(d-60)||serviceLocation(d+60))return true
   if(Math.abs(stopAt(Math.round((d-360)/1250))-d)<65)return true
   const k=Math.floor(d/section),kind=kindOf(k)
-  return kind==='village'||kind==='town'||kind==='forest'&&(k%order.length+order.length)%order.length!==10
+  return kind==='village'||kind==='town'||kind==='forest'&&!unlit.includes((k%order.length+order.length)%order.length)
 }
 
 // Height of the snow at an offset from the centre of the road: loose powder

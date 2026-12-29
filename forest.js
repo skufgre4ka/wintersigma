@@ -131,6 +131,8 @@ export function forest(T,scene,road){
     const mesh=new T.InstancedMesh(plane,new T.MeshLambertMaterial({map,alphaTest:.32}),rows*layers*2);
     mesh.frustumCulled=false;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    // Exists from the start: there may be no tree of this kind nearby yet.
+    mesh.setColorAt(0,new T.Color(1,1,1));
     scene.add(mesh);
     return {mesh,trees:[]};
   });
