@@ -435,13 +435,18 @@ export function traffic(T,scene,road){
     if(a.dir<0&&gap>0&&gap<95){
       const closing=a.speed+Math.max(0,s.v*Math.cos(s.yaw-s.slip)*(s.direction||1)),left=(gap-4.3)/Math.max(1,closing);
       const meets=offset+drifting*Math.min(.8,Math.max(0,left)*.5);
-      const danger=left<3.4&&s.v>3&&Math.min(Math.abs(offset-a.lane),Math.abs(meets-a.lane),Math.abs(meets+2.8))<width+.3;
+      // How much the two cars would overlap where they meet, over a narrow margin.
+      const miss=Math.min(Math.abs(offset-a.lane),Math.abs(meets-a.lane),Math.abs(meets+2.8))-a.half-.865;
+      const danger=left<2.5&&s.v>3&&miss<.2;
       a.alarm=danger?a.alarm+dt:Math.max(0,a.alarm-dt*2);
       if(a.alarm>a.habit.reaction){
+        // First a warning with the lights, and only at the last moment aside.
         a.flash=a.alarm;
-        if(left<2.1)a.honk=Math.max(a.honk,.25);
-        plan.pace=Math.min(plan.pace,Math.max(3,(left-1)*6));
-        plan.lane=offset<-3.9?-1.1:-4.75;plan.swerve=2.6;
+        if(left<1.7)a.honk=Math.max(a.honk,.25);
+        if(left<1.35){
+          plan.pace=Math.min(plan.pace,Math.max(3,left*9));
+          plan.lane=offset<-3.9?-1.1:-4.75;plan.swerve=3.4;
+        }
       }
     }else a.alarm=0;
     return plan;
