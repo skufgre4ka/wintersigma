@@ -101,8 +101,13 @@ export function gearbox(){
   }
   gate.onlostpointercapture=gate.onpointercancel=stopDrag
   addEventListener('blur',stopDrag)
+  // One step along R N 1 2 3 4 5 from the keyboard or a gamepad.
+  function sequential(step){
+    if(!manual||drag)return
+    select(clamp(gear+step,-1,5));show()
+  }
   show()
-  return (s,input,dt,third)=>{
+  const transmit=(s,input,dt,third)=>{
     // A direction request first brakes the rolling car, even in neutral.
     if(!manual){
       let reverse=s.direction===-1
@@ -155,11 +160,10 @@ export function gearbox(){
     const excess=clamp((coupled-6000)/1800,0,1)
     input.engineBrake=manual&&gear>0&&!free ? 3*excess*(1-clutch) : 0
     if(manual&&!warning){
-      const text=drag?'Отпустите на '+label(drag.g):!gear?'Тяните к передаче':rpm>5450&&gear>0&&gear<5?'↑ Выше · '+(gear+1):gear>1&&rpm<1670?'↓ Ниже · '+(gear-1):'Автосцепление'
+      const text=drag?'Отпустите на '+label(drag.g):!gear?'Рычаг или X · Z':rpm>5450&&gear>0&&gear<5?'↑ Выше · '+(gear+1):gear>1&&rpm<1670?'↓ Ниже · '+(gear-1):'Автосцепление'
       if(hint.textContent!==text)hint.textContent=text
     }
   }
+  transmit.sequential=sequential
+  return transmit
 }
-
-
-

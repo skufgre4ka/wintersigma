@@ -103,7 +103,7 @@ export function mobile(){
     }
   }
   return {clear,toggleUI,apply(input){
-    if(owner!==null)input.steer=angle/120
+    if(owner!==null){input.steer=angle/120;input.analog=true}
     for(const p of active.values())input[p.dataset.action]=1
     if(handTap){input.hand=1;handTap=false}
   }}

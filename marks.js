@@ -1,13 +1,13 @@
-import {ground} from './track.js?v=4';
+import {ground} from './route.js';
 
 // Fresh tire marks. Every wheel lays a ribbon of quads into a ring buffer.
 // The ribbon scales the snow underneath instead of covering it, so it needs
 // no lighting of its own and follows every lamp and headlight.
-const quads=640,step=.2,halfTrack=.7,axle=1.212;
-
-export function marks(T,scene,road){
-  const wheels=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([side,end])=>({side,end,slot:0,length:0,last:null,edge:null}));
-  const count=quads*wheels.length*4;
+// A ribbon has a number of quads, each of them one step long, and fades out
+// before the car has travelled the given distance.
+export function ribbons(T,scene,road,{wheels:number,quads,step,reach}){
+  const wheels=Array.from({length:number},()=>({slot:0,length:0,last:null,edge:null}));
+  const count=quads*number*4;
   const geo=new T.BufferGeometry();
   const position=new T.BufferAttribute(new Float32Array(count*3),3);
   // Across the ribbon, metres along it.
@@ -29,12 +29,13 @@ export function marks(T,scene,road){
     blending:T.CustomBlending,blendEquation:T.AddEquation,
     blendSrc:T.DstColorFactor,blendDst:T.SrcColorFactor,
     blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
-    uniforms:{fallen:{value:0},travelled:{value:0}},
+    uniforms:{fallen:{value:0},travelled:{value:0},reach:{value:reach}},
     vertexShader:`
     attribute vec2 place;
     attribute vec4 print;
     uniform float fallen;
     uniform float travelled;
+    uniform float reach;
     varying vec2 at;
     varying float slide;
     varying float visible;
@@ -44,7 +45,7 @@ export function marks(T,scene,road){
       at=place;slide=print.x;
       // Falling snow fills the mark, and the oldest part of the ring fades out.
       visible=print.w*(1.-smoothstep(.15,1.,fallen-print.y))
-        *(1.-smoothstep(70.,95.,travelled-print.z))
+        *(1.-smoothstep(reach*.74,reach,travelled-print.z))
         *exp(-dot(view.xyz,view.xyz)*.00025);
     }`,
     fragmentShader:`
@@ -80,23 +81,6 @@ export function marks(T,scene,road){
   mesh.frustumCulled=false;mesh.renderOrder=-1;
   scene.add(mesh);
 
-  // Remember which spots are already pressed: rolling over a mark again, with
-  // the rear wheel or in reverse, hardly makes it darker.
-  const cell=.12,pressed=new Map();
-  const spot=(x,z)=>Math.round(x/cell)*1e8+Math.round(z/cell);
-  function rolled(x,z,n,now){
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-      const mark=pressed.get(spot(x+i*cell,z+j*cell));
-      if(mark&&now-mark.at<90&&(mark.n!==n||now-mark.at>1.5))return true;
-    }
-    return false;
-  }
-  function press(x,z,n,now){
-    const key=spot(x,z);
-    pressed.delete(key);pressed.set(key,{n,at:now});
-    if(pressed.size>quads*wheels.length)pressed.delete(pressed.keys().next().value);
-  }
-
   function lay(wheel,n,edge,slide,strength){
     const first=(n*quads+wheel.slot)*4;
     const from=wheel.edge,fallen=material.uniforms.fallen.value,travelled=material.uniforms.travelled.value;
@@ -111,40 +95,76 @@ export function marks(T,scene,road){
       buffer.needsUpdate=true;
     }
   }
-  return (s,dt,snow)=>{
-    const {fallen,travelled}=material.uniforms;
-    fallen.value+=dt*snow*.045;
-    travelled.value+=s.v*dt;
-    const sin=Math.sin(s.yaw),cos=Math.cos(s.yaw),hand=s.handPressure??0;
-    for(const [n,wheel] of wheels.entries()){
-      const side=wheel.side*halfTrack,along=wheel.end*axle;
-      const x=s.x+side*cos-along*sin,z=-s.d+side*sin+along*cos;
-      const last=wheel.last;
+  const {fallen,travelled}=material.uniforms;
+  return {
+    travelled,
+    advance(distance,dt,snow){fallen.value+=dt*snow*.045;travelled.value+=distance},
+    // Roll wheel n to a point. touch gets the direction of travel and returns
+    // the sliding, half width and strength of the mark. True for a new quad.
+    roll(n,x,z,jump,touch){
+      const wheel=wheels[n],last=wheel.last;
       const dx=last?x-last.x:0,dz=last?z-last.z:0,moved=Math.hypot(dx,dz);
       // A restart moves the car at once: begin a new ribbon there.
-      if(!last||moved>1+2*s.v*dt){wheel.last={x,z};wheel.edge=null;continue}
-      if(moved<.03)continue;
+      if(!last||moved>jump){wheel.last={x,z};wheel.edge=null;return false}
+      if(moved<.03)return false;
       const ux=dx/moved,uz=dz/moved;
-      // The wheel leaves a wider mark when it travels sideways.
-      const skew=Math.min(1,Math.abs(ux*cos+uz*sin));
-      const locked=wheel.end>0?Math.max(hand,s.wheelSpin??0):0;
-      const slide=Math.min(1,Math.max(0,skew*2.6-.15)+locked*.85);
-      const half=(.0875*Math.sqrt(1-skew*skew)+.13*skew)/.64;
-      const strength=rolled(x,z,n,travelled.value)?.15+.6*slide:.9+.1*slide;
+      const {slide,half,strength}=touch(ux,uz);
       const points=[-1,1].map(k=>{
         const px=x-uz*half*k,pz=z+ux*half*k;
         const height=ground(-pz,px-road(-pz));
         return [px,height+(height?.035:.02),pz];
       });
       const edge={points,along:wheel.length+moved,slide,strength};
-      if(!wheel.edge){wheel.edge={...edge,strength:0};wheel.last={x,z};wheel.length+=moved;continue}
+      if(!wheel.edge){wheel.edge={...edge,strength:0};wheel.last={x,z};wheel.length+=moved;return false}
       // The newest quad always reaches the wheel, then it is left behind.
       lay(wheel,n,edge,slide,strength);
-      if(moved>=step){
-        wheel.edge=edge;wheel.last={x,z};wheel.length=edge.along;
-        press(x,z,n,travelled.value);
-        wheel.slot=(wheel.slot+1)%quads;
-      }
+      if(moved<step)return false;
+      wheel.edge=edge;wheel.last={x,z};wheel.length=edge.along;
+      wheel.slot=(wheel.slot+1)%quads;
+      return true;
+    }
+  };
+}
+
+const halfTrack=.7,axle=1.212,memory=2560;
+
+export function marks(T,scene,road){
+  const wheels=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([side,end])=>({side,end}));
+  const trail=ribbons(T,scene,road,{wheels:4,quads:640,step:.2,reach:95});
+
+  // Remember which spots are already pressed: rolling over a mark again, with
+  // the rear wheel or in reverse, hardly makes it darker.
+  const cell=.12,pressed=new Map();
+  const spot=(x,z)=>Math.round(x/cell)*1e8+Math.round(z/cell);
+  function rolled(x,z,n,now){
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const mark=pressed.get(spot(x+i*cell,z+j*cell));
+      if(mark&&now-mark.at<90&&(mark.n!==n||now-mark.at>1.5))return true;
+    }
+    return false;
+  }
+  function press(x,z,n,now){
+    const key=spot(x,z);
+    pressed.delete(key);pressed.set(key,{n,at:now});
+    if(pressed.size>memory)pressed.delete(pressed.keys().next().value);
+  }
+
+  return (s,dt,snow)=>{
+    trail.advance(s.v*dt,dt,snow);
+    const now=trail.travelled.value;
+    const sin=Math.sin(s.yaw),cos=Math.cos(s.yaw),hand=s.handPressure??0;
+    for(const [n,wheel] of wheels.entries()){
+      const side=wheel.side*halfTrack,along=wheel.end*axle;
+      const x=s.x+side*cos-along*sin,z=-s.d+side*sin+along*cos;
+      const laid=trail.roll(n,x,z,1+2*s.v*dt,(ux,uz)=>{
+        // The wheel leaves a wider mark when it travels sideways.
+        const skew=Math.min(1,Math.abs(ux*cos+uz*sin));
+        const locked=wheel.end>0?Math.max(hand,s.wheelSpin??0):0;
+        const slide=Math.min(1,Math.max(0,skew*2.6-.15)+locked*.85);
+        const half=(.0875*Math.sqrt(1-skew*skew)+.13*skew)/.64;
+        return {slide,half,strength:rolled(x,z,n,now)?.15+.6*slide:.9+.1*slide};
+      });
+      if(laid)press(x,z,n,now);
     }
   };
 }

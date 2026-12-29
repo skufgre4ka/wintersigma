@@ -79,6 +79,45 @@ export function effects(ctx,destination){
     src.start();
   }
 
+  // A car going by: tires hissing on snow over the beat of its engine. The
+  // pitch falls as it passes. A van is lower.
+  const roar=band(210,190),hum=band(620,420),hush=band(1900,1500);
+  const rush=buffer(3.31,t=>{
+    const v=noise(),beat=Math.sin(2*Math.PI*78*t);
+    return .8*roar(v)+.75*hum(v)+.3*hush(v)+(.05*beat+.03*Math.sin(2*Math.PI*156*t+beat));
+  });
+  const passers=[0,1,2,3].map(()=>voice(rush,0));
+
+  // A crash: the thump of the body, folding metal and falling glass.
+  const deep=band(68,30),boom=band(140,90),fold=band(430,260),clank=band(1240,170),ring=band(3900,260),shard=band(6100,420);
+  const thump=buffer(.5,t=>{
+    const v=noise();
+    return (1.5*deep(v)+boom(v))*Math.exp(-t*13)+.25*fold(v)*Math.exp(-t*26);
+  },false);
+  let bend=0;
+  const crumple=buffer(.8,t=>{
+    const v=noise();
+    bend*=1-1/(sr*.012);
+    if(noise()>1-90/sr)bend+=.4+noise()**2;
+    return (fold(v)+.55*clank(v))*(.25*Math.exp(-t*9)+bend*Math.exp(-t*5));
+  },false);
+  let ping=0;
+  const glass=buffer(1.1,t=>{
+    const v=noise();
+    ping*=1-1/(sr*.006);
+    if(noise()>1-110/sr)ping+=noise()**2;
+    return (ring(v)+.8*shard(v))*(ping*Math.exp(-t*3.4)+.5*Math.exp(-t*30));
+  },false);
+  const grind=voice(buffer(1.37,t=>{
+    const v=noise();
+    return (fold(v)+.8*clank(v)+.2*ring(v))*(.8+.3*Math.sin(61*t)+.2*Math.sin(143*t));
+  }),0);
+  function once(buf,level,rate,across){
+    const src=ctx.createBufferSource(),g=ctx.createGain(),pan=ctx.createStereoPanner();
+    src.buffer=buf;src.playbackRate.value=rate;g.gain.value=level;pan.pan.value=across;
+    src.connect(g).connect(pan).connect(destination);src.start();
+  }
+
   let previous=1;
   return (s,input,dt,third,phase=1,snow=0)=>{
     const t=ctx.currentTime;
@@ -96,6 +135,23 @@ export function effects(ctx,destination){
     smooth(skid.rate,.67+.37*speed+.2*slide);
     smooth(skid.gain,level*rolling*slide*(.295+.108*speed),.039);
     smooth(skid.pan,-.26*Math.sin(s.slip));
+
+    passers.forEach((passer,n)=>{
+      const {near=0,across=0,closing=0,pace=0,deep}=s.passing?.[n]??{};
+      smooth(passer.gain,(third?1.25:.95)*.62*near*Math.min(1,.15+pace/15),.035);
+      smooth(passer.rate,(deep?.8:1)*(.8+.02*pace)*343/(343-Math.max(-60,Math.min(60,closing*1.3))),.04);
+      smooth(passer.pan,Math.max(-.85,Math.min(.85,across)),.04);
+    });
+
+    for(const {force,across,own} of s.impacts??[]){
+      const loud=(own?1:.4)*(third?.85:1),pitch=.9+.2*Math.random();
+      once(thump,loud*(.38+.75*force),pitch*(1.15-.35*force),across*.5);
+      if(force>.1)once(crumple,loud*.8*force,pitch,across);
+      if(force>.32)once(glass,loud*.6*force,pitch,across);
+    }
+    const scrub=Math.min(1,(s.scrape||0)/14);
+    smooth(grind.gain,1.15*Math.sqrt(scrub),scrub?.012:.05);
+    smooth(grind.rate,.6+.6*scrub);
 
     const pass=phase<1?Math.abs(Math.sin(phase*Math.PI*2)):0;
     const inside=third ? .29 : 1.39;
