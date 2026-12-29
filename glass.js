@@ -59,7 +59,7 @@ function updateFilm(){
   film.drawImage(tracks.canvas,0,0)
   condensation.version++;elapsed=0
 }
-let frost,flake,crystals,phase=1,carry=0,age=0,wet;
+let frost,flake,crystals,phase=1,carry=0,age=0,wet,edgeIce,reflection;
 let ice,innerIce,mirrorCarry=0;
 const pivots=[525,974];
 const pivotY=449,armLength=224,halfBlade=164,parkAngle=-.235;
@@ -72,17 +72,21 @@ function layer(w,h){
 }
 function prepare(){
   fog=layer(720,filmHeight/2);film=layer(720,filmHeight/2);tracks=layer(720,filmHeight/2)
+  edgeIce=layer(W,435)
+  reflection=layer(520,115)
   condensation.canvas=film.canvas
   tracks.scale(.5,.5)
   fog.scale(.5,.5)
   fog.fillStyle='#bdcad4'
   fog.fill(windshield,'evenodd');fog.fill(sideWindow)
   fog.globalCompositeOperation='destination-out'
-  // Cut both arcs in one pass so overlap retains the same 30% film.
+  // Both arcs share a feathered boundary where water collects.
   const swept=new Path2D()
   for(const x of pivots)swept.addPath(sweptArea(x,0,-1.69))
-  fog.globalAlpha=.7
+  fog.filter='blur(4px)'
+  fog.globalAlpha=.82
   fog.fill(swept)
+  fog.filter='none'
   fog.globalAlpha=1
   const dash=document.getElementById('dash')
   function trimFilm(){
@@ -91,6 +95,11 @@ function prepare(){
     fog.clip('evenodd')
     fog.drawImage(dash,0,0,W,H)
     fog.restore()
+    // Reflect just the illuminated part of the cluster, upside down and
+    // out of focus near the bottom of the glass.
+    reflection.setTransform(1,0,-.16,-1,12,108)
+    reflection.filter='blur(3px)'
+    reflection.drawImage(dash,635,608,490,155,22,6,476,96)
     elapsed=.06
   }
   if(dash.naturalWidth)trimFilm()
@@ -122,6 +131,16 @@ function prepare(){
   }
   flake=c.canvas;
   crystals=Array.from({length:8},(_,n)=>n<5?star():clump());
+  // Frost grows inward from the cold seals. Reuse this pattern as it thaws.
+  edgeIce.clip(windshield)
+  for(let i=0;i<3200;i++){
+    const x=308+Math.random()*1132
+    const depth=Math.random()**3*(18+11*Math.sin(x*.042)+8*Math.cos(x*.17))
+    const top=76+Math.max(0,600-x)**2*.00028
+    const size=2+Math.random()*10
+    edgeIce.globalAlpha=.15+Math.random()*.5
+    edgeIce.drawImage(flake,x,i%3?top+depth:429-depth,size,size)
+  }
 }
 // A six-armed snowflake, slightly irregular and half melted at the centre.
 function star(){
@@ -157,7 +176,7 @@ function clump(){
 }
 // A large flake sticks to the glass until a wiper takes it or it melts.
 function stick(x,y){
-  const d=13+15*Math.random()**1.6;
+  const d=9+11*Math.random()**1.6;
   frost.save();
   frost.globalAlpha=.72+.28*Math.random();
   frost.translate(x,y);frost.rotate(Math.random()*6.284);
@@ -329,7 +348,7 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
   if(auto&&deposits>=1&&snow>0)wipe=true
   if(!frost){
     prepare();
-    for(let n=0;n<850*snow;n++)impact(n%3===0);
+    for(let n=0;n<440*snow;n++)impact(n%3===0);
     for(let n=0;n<330*snow;n++){deposit(ice);deposit(innerIce);}
   }
   if(wipe && phase>=1){phase=0;deposits=0}
@@ -359,7 +378,7 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
   mirrorCarry+=Math.min(.1,dt)*snow*(14+speed*.5+snow*19);
   while(mirrorCarry>=1){deposit(ice);deposit(innerIce);mirrorCarry--;}
   frost.globalCompositeOperation='source-over';
-  carry+=Math.min(.1,dt)*snow*(110+speed*10);
+  carry+=Math.min(.1,dt)*snow*(75+speed*7);
   while(carry>=1){impact(Math.random()<.13);carry--;}
   const old=phase;
   phase=Math.min(1,phase+dt/.97);
@@ -377,9 +396,15 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
   ctx.save();
   ctx.scale(w/W,h/H);
   updateFilm()
-  ctx.globalAlpha=mist*.47;ctx.drawImage(film.canvas,0,0,W,filmHeight);ctx.globalAlpha=1
   ctx.save()
   ctx.clip(windshield,'evenodd')
+  ctx.globalAlpha=mist*mist*(.17+.59*snow)
+  ctx.drawImage(edgeIce.canvas,0,0)
+  ctx.globalCompositeOperation='screen'
+  ctx.globalAlpha=.095
+  ctx.drawImage(reflection.canvas,478,337)
+  ctx.globalCompositeOperation='source-over'
+  ctx.globalAlpha=1
   ctx.drawImage(frost.canvas,0,0);
   ctx.drawImage(wet.canvas,0,0);
 

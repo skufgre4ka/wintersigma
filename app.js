@@ -5,20 +5,20 @@ import {mobile} from './mobile.js?v=3'
 import {sound} from './sound.js?v=7'
 import {instruments} from './instruments.js?v=31'
 import {dashboardToy} from './toy.js?v=2'
-import {shaders} from './shaders.js?v=7'
+import {shaders} from './shaders.js?v=8'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=13'
+import {mirrors} from './mirrors.js?v=14'
 import * as T from './three.js'
 import {step as a} from './arcade.js'
 import {step as b} from './rwd.js'
 import {step as drift} from './drift.js'
 import {score} from './score.js'
-import {wind} from './wind.js?v=4'
-import {track} from './track.js?v=5'
+import {wind} from './wind.js?v=5'
+import {track} from './track.js?v=6'
 import {road,serviceLocation} from './route.js'
 import {forest} from './forest.js?v=6'
-import {lighting} from './light.js?v=10'
-import {traffic} from './traffic.js?v=11'
+import {lighting} from './light.js?v=11'
+import {traffic} from './traffic.js?v=12'
 import {car} from './car.js?v=4'
 import {loadVaz} from './vaz.js?v=4'
 import {hood} from './hood.js?v=2'
@@ -26,8 +26,8 @@ import {marks} from './marks.js?v=4'
 import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
-import {filmGrain} from './grain.js'
-import {glass,drops,condensation} from './glass.js?v=19'
+import {filmGrain} from './grain.js?v=2'
+import {glass,drops,condensation} from './glass.js?v=20'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
@@ -267,7 +267,7 @@ if(Math.abs(dx)>edge){hit=true;s.x=road(s.d)+Math.sign(dx)*edge;s.v*=Math.exp(-2
 suspension(s,h,previousSpeed,direction)
 }
 recover(dt)
-scene.fog.density=.012
+scene.fog.density+=([.010,.013,.019,.027][w]-scene.fog.density)*(1-Math.exp(-dt*.9))
 firmament(s,dt,w)
 hit=updates[3](s,dt,oldD,oldX,snow)||hit
 score(s,dt,hit)
@@ -279,7 +279,7 @@ if(atPump&&refueling)s.fuel=Math.min(42,s.fuel+4.2*dt)
 refuelButton.textContent=s.fuel>=41.99?'БАК ПОЛНЫЙ · 42 л':`УДЕРЖИВАЙ · ЗАПРАВКА ${s.fuel.toFixed(1)} / 42 л`
 blow(s,dt,w,$('air').selectedIndex)
 s.steer=steer;s.hand=input.hand
-updates[0](s);updates[1](s);updates[2](s,0,highBeam,updates[3].fleet);updates[4](s,dt,third,input.brake||input.hand)
+updates[0](s,surface.value);updates[1](s);updates[2](s,w,highBeam,updates[3].fleet,dt);updates[4](s,dt,third,input.brake||input.hand)
 orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1-Math.exp(-dt*6))
 let dir=s.yaw-s.slip*(third?.92:.16)+(third?orbit:0)
 const ride=s.ride
@@ -305,7 +305,7 @@ const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,
 // The mirrors go first: they borrow a corner of the canvas that is drawn next.
 // Nothing moves in between, so the world matrices are still valid.
 scene.matrixWorldAutoUpdate=!reflect(s,dt)
-draw(look,third?null:drops,s.ride,condensation,view)
+draw(look,third?null:drops,s,condensation,view)
 scene.matrixWorldAutoUpdate=true
 if(!launch.open)updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1

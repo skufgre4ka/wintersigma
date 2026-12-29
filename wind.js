@@ -71,7 +71,7 @@ export function wind(T,scene){
         gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;alpha=0.;tint=vec3(0.);streak=vec3(0.);
         return;
       }
-      float size=clamp((10.+10.*r)/dist,1.,2.8)*pixelScale*flakeScale;
+      float size=clamp((8.+12.*r)/dist,1.,2.8)*pixelScale*flakeScale*(.65+.55*k);
       vec3 before=flow(air-(rate+vec3(sway*k,-.7*k,0.))*${exposure.toFixed(5)});
       // The eye catches a passing flake as a short dash along its path.
       vec4 past=modelViewMatrix*vec4(before,1.);
@@ -91,9 +91,10 @@ export function wind(T,scene){
       for(int n=0;n<3;n++){
         vec3 ray=local-beamFrom[n];
         float reach=length(ray);
-        beam+=beamCone[n].z*smoothstep(beamCone[n].x,beamCone[n].y,dot(ray,beamAxis[n])/max(.01,reach))/(1.+reach*reach*.012);
+        float cutoff=n==2||beamCone[n].z>.9?1.:1.-.86*smoothstep(-.02,.08,ray.y/max(.01,reach));
+        beam+=cutoff*beamCone[n].z*smoothstep(beamCone[n].x,beamCone[n].y,dot(ray,beamAxis[n])/max(.01,reach))/(1.+reach*reach*.012);
       }
-      vec3 light=vec3(.3,.32,.37)+beam*vec3(1.,.95,.84);
+      vec3 light=vec3(.18,.20,.25)+beam*vec3(1.,.95,.84);
       for(int n=0;n<2;n++){
         vec3 fall=lampFrom[n]-local;
         float span=length(fall);
@@ -156,7 +157,7 @@ export function wind(T,scene){
     sideways+=push*dt;headway+=Math.abs(push)*.35*dt
     fallDistance+=(1.1+Math.abs(air)*2)*dt
     geo.setDrawRange(0,counts[w])
-    mat.uniforms.flakeScale.value=w===3?1.55:1
+    mat.uniforms.flakeScale.value=w===3?1.22:.86
     place.set(sideways-s.x,-fallDistance,s.d+headway)
     last.subVectors(place,last).divideScalar(Math.max(.001,dt))
     // A jump along the road is not a movement.

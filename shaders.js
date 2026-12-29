@@ -1,4 +1,4 @@
-// A single full-screen triangle. Only the polar preset needs neighbouring pixels.
+// A single full-screen triangle for glass and colour grading.
 // Grade in display space so that the masks respond to visible light levels.
 export function shaders(T, renderer, scene, camera) {
   const size=new T.Vector2();
@@ -8,7 +8,9 @@ export function shaders(T, renderer, scene, camera) {
     samples:Math.min(2,renderer.capabilities.maxSamples),
     resolveDepthBuffer:false
   });
+  const sources=Array.from({length:4},()=>new T.Vector3())
   const uniforms={
+    sources:{value:sources},inside:{value:false},
     imageMap:{value:target.texture},
     texel:{value:new T.Vector2()},
     viewport:{value:new T.Vector3()},film:{value:null},humidity:{value:0},pose:{value:new T.Vector4()},aspect:{value:1},
@@ -20,9 +22,18 @@ export function shaders(T, renderer, scene, camera) {
     uniforms,depthTest:false,depthWrite:false,toneMapped:false,
     vertexShader:`
       varying vec2 coord;
+      uniform sampler2D imageMap;
+      uniform vec3 sources[4];
+      varying vec3 shine[4];
       void main(){
         coord=position.xy*.5+.5;
         gl_Position=vec4(position.xy,0.,1.);
+        // Check the rendered light once per vertex. A tree or a car in front
+        // of a bulb hides its glare without a depth readback.
+        for(int i=0;i<4;i++){
+          vec3 bulb=texture2D(imageMap,sources[i].xy).rgb;
+          shine[i]=bulb*sources[i].z*smoothstep(.15,.65,max(bulb.r,bulb.b));
+        }
       }
     `,
     fragmentShader:`
@@ -33,6 +44,9 @@ export function shaders(T, renderer, scene, camera) {
       uniform sampler2D film;
       uniform vec4 pose;
       uniform vec3 viewport;
+      uniform bool inside;
+      uniform vec3 sources[4];
+      varying vec3 shine[4];
       uniform float aspect,humidity;
       vec3 sampleAt(vec2 uv){return texture2D(imageMap,uv).rgb;}
       void main(){
@@ -42,17 +56,33 @@ export function shaders(T, renderer, scene, camera) {
                     +sampleAt(coord+vec2(texel.x,-texel.y))+sampleAt(coord+vec2(-texel.x,texel.y));
           c+=clamp(.24*(c-.25*near4),vec3(-.011),vec3(.039));
         }
-        if(humidity>.005){
+        if(inside){
           vec2 pos=(coord-.5)*vec2(aspect,-1.)-pose.xy-vec2(0.,viewport.z);
           vec2 uv=vec2(.5,.5)+mat2(pose.z,-pose.w,pose.w,pose.z)*pos/vec2(aspect,1.)/viewport.xy/1.075;
           uv.y*=720./560.;
           float wet=texture2D(film,uv).a*humidity;
-          if(wet>.015){
+          // Skip the eight blur taps in the clear part of the wiper sweep.
+          if(wet>.16){
             vec2 b=vec2(1./aspect,1.)*(.00095+.00145*wet);
             vec3 soft=(sampleAt(coord+b)+sampleAt(coord-b)+sampleAt(coord+vec2(b.x,-b.y))+sampleAt(coord+vec2(-b.x,b.y)))*.25;
             vec3 sides=(sampleAt(coord+vec2(b.x,0.))+sampleAt(coord-vec2(b.x,0.))+sampleAt(coord+vec2(0.,b.y))+sampleAt(coord-vec2(0.,b.y)))*.25;
-            c=mix(c,soft*.33+sides*.67,min(.81,wet*1.7));
-
+            c=mix(c,soft*.33+sides*.67,.81*smoothstep(.16,.68,wet));
+          }
+          c+=wet*(vec3(.007,.009,.013)-c*.06);
+          if(uv.y<.8){
+            vec3 glare=vec3(0.);
+            for(int i=0;i<4;i++){
+              vec2 d=(coord-sources[i].xy)*vec2(aspect,1.);
+              float r2=dot(d,d);
+              float halo=.064/(1.+r2*450.);
+              float streak=.19/(1.+d.x*d.x*520.+d.y*d.y*125000.);
+              glare+=shine[i]*(halo+streak);
+            }
+            // Fine arcs worn into the windshield only catch bright light.
+            vec2 pane=uv*vec2(1440.,560.);
+            float radius=length(pane-vec2(pane.x<780.?525.:974.,449.));
+            float scratch=sin(radius*.91+.7*sin(radius*.33))*sin(radius*.39);
+            c+=glare*(.46+.85*wet+.15*scratch)*(1.-smoothstep(.72,.80,uv.y));
           }
         }
         c=sRGBTransferOETF(vec4(max(c,vec3(0.)),1.)).rgb;
@@ -63,9 +93,9 @@ export function shaders(T, renderer, scene, camera) {
         // Restrict tint to midtones. Keep black silhouettes and white lamps.
         float body=4.*y*(1.-y);
         if(look==1){
-          vec3 warm=mix(vec3(.073,.008,-.046),vec3(.12,.043,-.092),smoothstep(.15,.55,y));
-          c=mix(vec3(y),c,.92)+body*warm;
-          c+=.16*c*(1.-c)*(2.*c-1.);
+          vec3 warm=mix(vec3(-.018,-.003,.022),vec3(.056,.014,-.040),smoothstep(.16,.60,y));
+          c=mix(vec3(y),c,.94)+body*warm;
+          c+=.32*c*(1.-c)*(2.*c-1.);
           c*=1.-edge*.22;
         }else if(look==2){
           float sodium=smoothstep(.09,.42,c.r-c.b);
@@ -119,14 +149,41 @@ export function shaders(T, renderer, scene, camera) {
         vec3 c=mix(base,bent,.72)*(1.-.69*smoothstep(.44,.84,r));
         float glint=exp(-45.*dot(q-vec2(-.26,-.48),q-vec2(-.26,-.48)));
         float rim=smoothstep(.54,.84,r)*max(q.y,0.);
-        c+=(sky+.018)*(.86*rim+1.65*glint)+vec3(.148,.136,.12)*glint;
+        c+=(sky+base*.28+.005)*(.86*rim+1.65*glint)+vec3(.045,.042,.038)*glint;
         gl_FragColor=vec4(sRGBTransferOETF(vec4(c,1.)).rgb,.62*(1.-smoothstep(.78,1.,r)));
       }`
   })
   const beads=new T.Points(lenses,water)
   beads.frustumCulled=false;beads.renderOrder=1;post.add(beads)
   let lastFilm=-1
-  const draw=(id,drops,ride,humidity,view)=>{
+  const projected=new T.Vector3()
+  function glareSources(s){
+    for(const source of sources)source.set(0,0,0)
+    let used=0
+    function add(object,strength){
+      projected.setFromMatrixPosition(object.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+      const distance=-projected.z
+      if(distance<1||distance>95)return
+      projected.applyMatrix4(camera.projectionMatrix)
+      const edge=Math.max(Math.abs(projected.x),Math.abs(projected.y))
+      if(edge>=1)return
+      const fade=1-T.MathUtils.smoothstep(edge,.86,1)
+      sources[used++].set(.5+.5*projected.x,.5+.5*projected.y,fade*strength/(1+distance*distance*.0006))
+    }
+    const beam=s.oncoming
+    if(beam.intensity>0){
+      for(const {halo} of beam.userData.lenses??[]){
+        if(halo.visible)add(halo,beam.userData.glow*1.55)
+      }
+    }
+    for(const lamp of s.streetLamps){
+      if(used===sources.length)break
+      if(lamp.on)add(lamp.halo,lamp.power)
+    }
+  }
+  const draw=(id,drops,s,humidity,view)=>{
+    const ride=s.ride
+    uniforms.inside.value=!!drops
     const offset=view.top+view.height*.5-.5
     uniforms.viewport.value.set(view.width,view.height,offset)
     uniforms.humidity.value=drops?humidity.strength:0
@@ -159,7 +216,7 @@ export function shaders(T, renderer, scene, camera) {
       centers.needsUpdate=shapes.needsUpdate=true
     }
     lenses.setDrawRange(0,count);beads.visible=count>0
-    if(!count && uniforms.humidity.value<.005 && !(id>=1 && id<=3)){renderer.render(scene,camera);return;}
+    if(!drops && id===0){renderer.render(scene,camera);return;}
     renderer.getDrawingBufferSize(size);
     target.setSize(size.x,size.y);
     uniforms.texel.value.set(1/size.x,1/size.y);
@@ -168,6 +225,7 @@ export function shaders(T, renderer, scene, camera) {
     renderer.setRenderTarget(target);
     try{renderer.render(scene,camera);}
     finally{renderer.setRenderTarget(previous);}
+    if(drops)glareSources(s)
     renderer.render(post,flat);
   };
   draw.target=target;

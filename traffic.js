@@ -332,6 +332,7 @@ export function traffic(T,scene,road){
     }
     headlight.intensity=(34+14*high)*level*bulb;
     headlight.userData.glow=.95*level*bulb;
+    headlight.userData.lenses=lit?.g.userData.lamps;
     s.oncoming=headlight;
   }
 

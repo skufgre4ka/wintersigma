@@ -179,7 +179,7 @@ function winterMap(T){
     }
     for(let i=0;i<n;i++){
       const x=i/64-8,k=j*n+i,noise=field[k],grain=rand();
-      let v=237+noise*.62+grain*21;
+      let v=237+noise*.62+grain*21,polish=0;
       if(Math.abs(x)<6){
         const edge=Math.min(1,(6-Math.abs(x))*1.45);
         v+=edge*(noise*.46-15+grain*15);
@@ -187,16 +187,29 @@ function winterMap(T){
           const dx=Math.abs(x-axis+noise*.002+grain*.021);
           if(dx>.55)continue;
           const rut=Math.max(0,1-dx/.49),tire=Math.max(0,1-Math.max(0,dx-.074)/.068);
+          polish=Math.max(polish,weight*(.58*rut+.42*tire));
           v+=weight*((-33+noise*.63)*rut+(-28+grain*24+noise*.57)*tire+
             17*Math.max(0,1-Math.abs(dx-.166)/.047));
         }
       }
       v=Math.max(77,Math.min(251,v));
-      data[k*4]=v;data[k*4+1]=v+1;data[k*4+2]=v+4;data[k*4+3]=255;
+      // One filtered lookup for linear albedo, surface slopes and wheel polish.
+      // The height field excludes grain so individual crystals don't shimmer.
+      data[k*4]=255*((v/255+.055)/1.055)**2.4;
+      data[k*4+3]=255*Math.min(1,polish*(1.12+noise*.018));
+    }
+  }
+  for(let j=0;j<n;j++){
+    const prev=((j+n-1)%n)*n,next=((j+1)%n)*n;
+    for(let i=0;i<n;i++){
+      const k=j*n+i,l=Math.max(k-1,j*n),r=Math.min(k+1,j*n+n-1);
+      const across=field[l]-field[r]+.19*(data[r*4+3]-data[l*4+3]);
+      const along=field[next+i]-field[prev+i];
+      data[k*4+1]=Math.min(255,Math.max(0,128+across*4));
+      data[k*4+2]=Math.min(255,Math.max(0,128+along*4));
     }
   }
   const map=new T.DataTexture(data,n,n);
-  map.colorSpace=T.SRGBColorSpace;
   map.wrapT=T.RepeatWrapping;
   map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
   map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true;
@@ -205,14 +218,40 @@ function winterMap(T){
 
 export function track(T,scene,road){
   const scenery=roadside(T,scene,road)
-  const mat=new T.MeshLambertMaterial({color:0xdedbeb,map:winterMap(T),vertexColors:true});
+  const mat=new T.MeshPhongMaterial({color:0xe6e9f1,map:winterMap(T),vertexColors:true,
+    specular:0x444955,shininess:54});
+  const surface={value:new T.Vector2()}
   // Evaluate the silhouette on the snow mesh itself, including sloping banks.
   const posts=scene.userData.signProjections=Array.from({length:3},()=>new T.Vector4(0,0,0,0))
   mat.onBeforeCompile=shader=>{
     shader.uniforms.signPosts={value:posts}
+    shader.uniforms.roadSurface=surface
     shader.vertexShader='varying vec2 snowXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n snowXZ=position.xz;')
-    shader.fragmentShader='varying vec2 snowXZ;uniform vec4 signPosts[3];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader='varying vec2 snowXZ;uniform vec4 signPosts[3];uniform vec2 roadSurface;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        // Move wheel tracks slightly between repetitions of the 24 m strip.
+        float offset=abs(vMapUv.x-.5)*16.;
+        float lane=1.-smoothstep(3.65,5.25,offset);
+        vec2 st=vMapUv;
+        st.x+=lane*(.011*sin(snowXZ.y*.15)+.007*sin(snowXZ.y*.39));
+        vec4 packSnow=texture2D(map,st);
+        float ice=roadSurface.x*lane,slush=roadSurface.y*lane;
+        float ruts=packSnow.a;
+        float pools=slush*(1.-smoothstep(.28,.8,packSnow.r));
+        float wet=clamp(.035+.48*ruts+.84*ice+.46*pools,0.,1.);
+        diffuseColor.rgb*=packSnow.r*mix(vec3(1.),vec3(.46,.61,.76),ice);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.46,.39),slush*.38+pools*.62);
+      `)
+      .replace('#include <specularmap_fragment>','float specularStrength=wet;')
+      .replace('#include <normal_fragment_maps>',`
+        vec2 slope=(packSnow.gb-128./255.)*(.19+.13*slush-.14*ice);
+        normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
+      `)
+      .replace('#include <opaque_fragment>',`
+      // Grazing reflections of the sky on ice and meltwater between ridges.
+      float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      outgoingLight+=vec3(.031,.048,.083)*grazing*grazing*wet*(ice+.36*pools+.13*ruts);
       for(int i=0;i<3;i++){
         vec4 post=signPosts[i];
         vec2 delta=snowXZ-post.xy;
@@ -272,7 +311,8 @@ export function track(T,scene,road){
     slot.k=k;
   }
   let prev;
-  return s=>{
+  return (s,cover)=>{
+    surface.value.set(cover==='ice'?1:0,cover==='slush'?1:0)
     scenery(s.d,s)
     const start=Math.floor((s.d-42)/length);
     if(start===prev)return;

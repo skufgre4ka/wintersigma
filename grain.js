@@ -25,7 +25,7 @@ export function filmGrain(root){
     // One spare tile hides the edge while the layer moves.
     layer.style.width=layer.style.height=`calc(100% + ${size}px)`;
     // Finer pixels blend together for the eye and need more strength.
-    layer.style.opacity=ratio>1.4?.17:.12;
+    layer.style.opacity=ratio>1.4?.048:.032;
   }
   fit();addEventListener('resize',fit);
   const still=matchMedia('(prefers-reduced-motion:reduce)');
