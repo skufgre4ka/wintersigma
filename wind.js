@@ -1,7 +1,9 @@
 export function wind(T,scene){
-  const counts=[0,230000,540000,925000]
+  // The snow fills a block of air around the car, from the road up to the top
+  // of the view, and wraps around as the car moves through it.
+  const counts=[0,90000,210000,360000],wide=36,tall=14,low=1.2,exposure=1/42
   const pos=new Float32Array(counts[3]*3), geo=new T.BufferGeometry()
-  for(let i=0;i<pos.length;i++)pos[i]=Math.random()*36-18
+  for(let i=0;i<pos.length;i++)pos[i]=Math.random()*(i%3===1?tall:wide)
   geo.setAttribute('position',new T.BufferAttribute(pos,3))
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
@@ -10,6 +12,12 @@ export function wind(T,scene){
       flakeScale:{value:1},
       travel:{value:new T.Vector3()},
       drift:{value:0},
+      // Velocity past the car, and how far a flake moves aside by itself.
+      rate:{value:new T.Vector3()},
+      sway:{value:0},
+      ahead:{value:new T.Vector2(0,-1)},
+      stream:{value:0},
+      screen:{value:new T.Vector2(1,1)},
       elapsed:{value:0},
       // Both headlights and the nearest oncoming car.
       beamFrom:{value:[0,1,2].map(()=>new T.Vector3())},
@@ -24,6 +32,11 @@ export function wind(T,scene){
     uniform float flakeScale;
     uniform vec3 travel;
     uniform float drift;
+    uniform vec3 rate;
+    uniform float sway;
+    uniform vec2 ahead;
+    uniform float stream;
+    uniform vec2 screen;
     uniform float elapsed;
     uniform vec3 beamFrom[3];
     uniform vec3 beamAxis[3];
@@ -32,24 +45,47 @@ export function wind(T,scene){
     uniform vec3 lampColor[2];
     varying float alpha;
     varying vec3 tint;
+    varying vec3 streak;
+    // Air climbs over the bonnet and the windscreen and takes the snow along.
+    vec3 flow(vec3 p){
+      float f=dot(p.xz,ahead),l=dot(p.xz,vec2(-ahead.y,ahead.x)),h=p.y+1.;
+      if(stream<.01||f>4.4||f<-4.||abs(l)>2.4||h<-.1||h>2.)return p;
+      float near=stream*exp(-l*l*.75)*(1.-smoothstep(.8,4.4,f))*smoothstep(-4.,-2.3,f);
+      p.y+=near*(2.-h)*.9;
+      return p;
+    }
     void main(){
       float r=fract(float(gl_VertexID)*.61803);
       float k=fract(float(gl_VertexID)*.06976744);
-      vec3 offset=travel+vec3(drift*k, -elapsed*k*1.6, 0.);
-      vec3 local=mod(position+offset+18.,36.)-18.;
+      float turn=elapsed*(.8+1.7*r)+k*43.;
+      vec3 offset=travel+vec3(drift*k+.16*sin(turn), -elapsed*k*.7, .16*cos(turn*.83));
+      vec3 local=mod(position+offset,vec3(${wide}.,${tall}.,${wide}.))-vec3(${wide/2}.,${low},${wide/2}.);
+      vec3 air=local;
+      local=flow(local);
       vec4 view=modelViewMatrix*vec4(local,1.);
       float dist=max(.1,-view.z);
       gl_Position=projectionMatrix*view;
       // Most flakes are behind the camera, off screen or too far to be seen.
       // Drop them before the costly lighting.
       if(-view.z<=.2||-view.z>=19.||any(greaterThan(abs(gl_Position.xy),vec2(gl_Position.w*1.05)))){
-        gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;alpha=0.;tint=vec3(0.);
+        gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;alpha=0.;tint=vec3(0.);streak=vec3(0.);
         return;
       }
       float size=clamp((10.+10.*r)/dist,1.,2.8)*pixelScale*flakeScale;
-      gl_PointSize=max(1.,size);
+      vec3 before=flow(air-(rate+vec3(sway*k,-.7*k,0.))*${exposure.toFixed(5)});
+      // The eye catches a passing flake as a short dash along its path.
+      vec4 past=modelViewMatrix*vec4(before,1.);
+      past.z=min(past.z,-.25);
+      vec4 trail=projectionMatrix*past;
+      vec2 way=(trail.xy/trail.w-gl_Position.xy/gl_Position.w)*.5*screen;
+      float run=length(way),dash=min(max(0.,run-4.*pixelScale)*.9,32.*pixelScale);
+      way=run>.01?way/run:vec2(1.,0.);
+      float whole=max(1.,size)+dash;
+      gl_Position.xy+=way*dash/screen*gl_Position.w;
+      gl_PointSize=whole;
+      streak=vec3(way,dash/whole);
       // Subpixel flakes contribute only the part of the pixel they cover.
-      alpha=(.44+.42*r)*smoothstep(.2,1.3,dist)*(1.-smoothstep(11.,19.,dist))*min(1.,size*size);
+      alpha=(.44+.42*r)*smoothstep(.5,2.2,dist)*(1.-smoothstep(11.,19.,dist))*min(1.,size*size)*pow(max(1.,size)/whole,.85);
       // Flakes are faint in the dark and flare up inside a cone of light.
       float beam=0.;
       for(int n=0;n<3;n++){
@@ -70,9 +106,12 @@ export function wind(T,scene){
     fragmentShader:`
     varying float alpha;
     varying vec3 tint;
+    varying vec3 streak;
     void main(){
-      float r=length(gl_PointCoord-.5);
-      gl_FragColor=vec4(tint,alpha*(1.-smoothstep(.08,.5,r)));
+      vec2 p=vec2(gl_PointCoord.x-.5,.5-gl_PointCoord.y);
+      float along=max(0.,abs(dot(p,streak.xy))-streak.z*.5);
+      float r=length(vec2(along,p.x*streak.y-p.y*streak.x)),edge=.5-.5*streak.z;
+      gl_FragColor=vec4(tint,alpha*(1.-smoothstep(.16*edge,edge,r)));
     }`
   })
   const flakes=new T.Points(geo,mat)
@@ -96,25 +135,40 @@ export function wind(T,scene){
   flakes.onBeforeRender=(renderer,scene,camera)=>{
     const target=renderer.getRenderTarget()
     const height=target ? target.height : renderer.domElement.height
+    mat.uniforms.screen.value.set(target?target.width:renderer.domElement.width,height)
     // Match the projected size across the main view and the rear camera.
     mat.uniforms.pixelScale.value=height*camera.projectionMatrix.elements[5]/(600/Math.tan(63*Math.PI/360))
     illuminate()
     mat.uniformsNeedUpdate=true
   }
   flakes.frustumCulled=false;scene.add(flakes)
-  let time=0,air=0,windDistance=0,fallDistance=0
+  let time=0,air=0,sideways=0,headway=0,fallDistance=0
+  const place=new T.Vector3(),last=new T.Vector3(),speed=new T.Vector3()
   return (s,dt,w,preset)=>{
     time+=dt;state=s
     const base=preset===0?[.16,.5,.85,1][w]:[0,0,.5,1][preset]
     const gust=.71+.18*Math.sin(time*1.35)+.11*Math.sin(time*3.1)
     air+=(1.65*base*gust*Math.tanh(90*Math.cos(Math.PI*Math.max(0,time-450)/900))-air)*(1-Math.exp(-dt*2.7))
     s.time=time;s.wind=air
-    windDistance+=air*dt
+    // Snow is carried by the wind much slower than a car goes, so at speed it
+    // comes from ahead. Only a blizzard pushes it noticeably to the side.
+    const push=air*(1.5+1.7*Math.abs(air))
+    sideways+=push*dt;headway+=Math.abs(push)*.35*dt
     fallDistance+=(1.1+Math.abs(air)*2)*dt
     geo.setDrawRange(0,counts[w])
     mat.uniforms.flakeScale.value=w===3?1.55:1
-    mat.uniforms.travel.value.set((8*windDistance-s.x)%36,-fallDistance%36,(s.d+2*windDistance)%36)
-    mat.uniforms.drift.value=windDistance*5
+    place.set(sideways-s.x,-fallDistance,s.d+headway)
+    last.subVectors(place,last).divideScalar(Math.max(.001,dt))
+    // A jump along the road is not a movement.
+    if(dt>0&&last.length()<90)speed.lerp(last,1-Math.exp(-dt*14))
+    last.copy(place)
+    const u=mat.uniforms
+    u.travel.value.set(place.x%wide,place.y%tall,place.z%wide)
+    u.rate.value.copy(speed)
+    u.drift.value=sideways*.5
+    u.sway.value=push*.5
+    u.ahead.value.set(Math.sin(s.yaw),-Math.cos(s.yaw))
+    u.stream.value=Math.min(1,Math.max(0,s.v*(s.direction??1)-2)/11)
     mat.uniforms.elapsed.value=time
     flakes.position.set(s.x,1,-s.d)
   }
