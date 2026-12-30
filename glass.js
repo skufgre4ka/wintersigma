@@ -81,7 +81,8 @@ function layer(w,h){
 function prepare(){
   fog=layer(720,filmHeight/2);film=layer(720,filmHeight/2);tracks=layer(720,filmHeight/2)
   edgeIce=layer(W,435)
-  reflection=layer(520,115)
+  // Downsampling the live dials softens the virtual image in the glass.
+  reflection=layer(164,52)
   condensation.canvas=film.canvas
   tracks.scale(.5,.5)
   fog.scale(.5,.5)
@@ -103,11 +104,6 @@ function prepare(){
     fog.clip('evenodd')
     fog.drawImage(dash,0,0,W,H)
     fog.restore()
-    // Reflect just the illuminated part of the cluster, upside down and
-    // out of focus near the bottom of the glass.
-    reflection.setTransform(1,0,-.16,-1,12,108)
-    reflection.filter='blur(3px)'
-    reflection.drawImage(dash,635,608,490,155,22,6,476,96)
     elapsed=.06
   }
   if(dash.naturalWidth)trimFilm()
@@ -376,7 +372,26 @@ function splash(spray,dt){
   frost.restore()
 }
 
-export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null,car=null){
+function reflectedDials(ctx,cluster,car){
+  if(!cluster)return
+  reflection.clearRect(0,0,164,52)
+  reflection.drawImage(cluster,0,0,164,52)
+  const {ride,head,cabinLight}=car
+  const dim=1/(1+2.6*cabinLight.r+1.5*(car.eye||0))
+  const x=718+ride.roll*90-head.lean*140,y=391+ride.pitch*56+head.nod*90
+  ctx.save()
+  ctx.globalCompositeOperation='screen'
+  ctx.globalAlpha=(.135+.07*car.dark)*dim
+  ctx.translate(x,y)
+  ctx.transform(1,-.018,-.22,-1,0,0)
+  ctx.drawImage(reflection.canvas,-195,-39,390,78)
+  // Fainter second image from the outer surface of the laminated pane.
+  ctx.globalAlpha*=.28
+  ctx.drawImage(reflection.canvas,-194,-36,390,78)
+  ctx.restore()
+}
+
+export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null,car=null,cluster=null){
   const bank=car?.bankHit
   deposits=Math.min(1,deposits+dt*snow*(.37+.016*speed+.09*Math.abs(wind)))
   if(!snow)deposits=Math.max(0,deposits-dt*.3)
@@ -398,8 +413,14 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=n
     }
     deposits=Math.min(1,deposits+strength*1.6)
   }
+  if(car?.firGlass){
+    const {across,down}=car.firGlass
+    frost.globalCompositeOperation='source-over'
+    for(let i=0;i<10;i++)stick(875+446*across+48*(Math.random()-.5),122+272*down+42*(Math.random()-.5))
+    deposits=1
+  }
   splash(spray,dt)
-  if(auto&&deposits>=1&&(snow>0||salt>.025||bank?.front))wipe=true
+  if(auto&&deposits>=1&&(snow>0||salt>.025||bank?.front||car?.firGlass))wipe=true
   if(wipe && phase>=1){phase=0;deposits=0}
   water(dt,heat,snow,car)
   age+=dt;
@@ -449,10 +470,7 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=n
   ctx.clip(windshield,'evenodd')
   ctx.globalAlpha=mist*mist*(.17+.59*snow)
   ctx.drawImage(edgeIce.canvas,0,0)
-  ctx.globalCompositeOperation='screen'
-  ctx.globalAlpha=.095
-  ctx.drawImage(reflection.canvas,478,337)
-  ctx.globalCompositeOperation='source-over'
+  reflectedDials(ctx,cluster,car)
   ctx.globalAlpha=1
   ctx.drawImage(frost.canvas,0,0);
   ctx.drawImage(wet.canvas,0,0);

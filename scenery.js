@@ -5,7 +5,7 @@ import {elevation} from './terrain.js'
 import {bridge,crossing,ground,kindAt,kindOf,lakeAt,lean,lit,road,section,serviceLocation,stopSide} from './route.js'
 import {dice,workshop} from './kits.js?v=2'
 import {lake} from './lake.js'
-import {town} from './town.js'
+import {town} from './town.js?v=2'
 
 const names=['Сугробово','Ёлкино','Нижний Занос','Морозовка','Печкино','Большие Валенки']
 const cities=['Зимогорск','Метельск']
@@ -57,7 +57,22 @@ export function scenery(T,scene){
     g.fillStyle='#4a3826';g.fillRect(60,0,8,128);g.fillRect(0,44,128,7);g.fillRect(28,100,20,28)
     g.beginPath();g.arc(38,94,15,0,7);g.fill()
   })
-  const panes=kit(merge([-2.05,0,2.05].map(x=>plain(new T.PlaneGeometry(.95,1.1).translate(x,1.6,L/2+.04)))),new T.MeshBasicMaterial({map:glassMap}),40)
+  // Keep the kitchen lit over the pool of light on the snow. The side
+  // rooms follow the house's position, not its slot in the recycled kit.
+  const windows=new T.MeshBasicMaterial({map:glassMap})
+  windows.onBeforeCompile=shader=>{
+    shader.uniforms.nightTime=shop.clock
+    shader.vertexShader='uniform float nightTime;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      if(abs(position.x)>1. && instanceColor.r>.1){
+        float room=fract(dot(instanceMatrix[3].xz,vec2(.3141,.0713))+.29*sign(position.x));
+        float t=fract(room+nightTime/(38.+31.*room));
+        float lamp=smoothstep(.0,.012,t)*(1.-smoothstep(.68,.692,t));
+        vColor.rgb*=mix(vec3(.015,.028,.065),vec3(1.),lamp);
+      }
+    `)
+  }
+  const panes=kit(merge([-2.05,0,2.05].map(x=>plain(new T.PlaneGeometry(.95,1.1).translate(x,1.6,L/2+.04)))),windows,40)
 
   // A weathered double door under a low corrugated roof.
   const shed=[box(0,1.18,0,3.8,2.36,5.5,0x776a5d),box(0,2.44,0,4,.2,5.84,0x444849),

@@ -1,4 +1,5 @@
 import * as T from './three.js'
+import {driverHands} from './hands.js'
 import {rounded} from './car.js?v=6'
 import {mergeGeometries} from './BufferGeometryUtils.js'
 
@@ -129,20 +130,8 @@ export function cockpit(layer,trim,cluster){
   ink.fillText('FM',40,36)
   mesh(deck,new T.PlaneGeometry(34,21),new T.MeshBasicMaterial({map:texture(label),transparent:true}),-96,0,16)
 
-  // Barrel, rotating key and a loose ring hanging below the steering column.
-  const lock=place(scene,1320,720,110)
-  const nickel=finish(0xb6aca1,0xcac1ab,35)
-  mesh(lock,new T.CylinderGeometry(23,25,11,30),rubber,0,0,0).rotation.x=Math.PI/2
-  ring(lock,0,0,6,18,2,nickel)
-  mesh(lock,new T.CylinderGeometry(16,16,6,30),metal,0,0,7).rotation.x=Math.PI/2
-  const key=new T.Group()
-  lock.add(key)
-  box(key,0,0,16,5,16,21,1,nickel)
-  box(key,-10,-9,30,22,32,12,5,plastic).rotation.z=-.66
-  const loop=ring(lock,0,0,36,13,1.9,nickel)
-  loop.scale.x=.64
   // Two-spoke wheel. Its rim, badge, thumb rests and seams all rotate together.
-  const column=place(scene,cx,cy,425),wheel=new T.Group()
+  const column=place(scene,880,cy,425),wheel=new T.Group()
   column.scale.y*=.922
   column.add(wheel)
   ring(wheel,0,0,0,324,20,rim)
@@ -156,64 +145,7 @@ export function cockpit(layer,trim,cluster){
   const stamp=box(wheel,0,1,48,6,27,3,1,metal)
   stamp.rotation.z=-.49
   box(wheel,0,-10,48,31,3,3,1,metal)
-  // Leather winter gloves. Local axes at the grip are tangent, radius,
-  // and towards the driver. Fingers close around the far side of the rim.
-  const cloth=finish(0x24232a,0x24222a,11,emboss(1,1))
-  const cuff=finish(0x272326,0x464145,18,emboss(2,1))
-  const sphere=new T.SphereGeometry(1,18,12)
-  function oval(parent,mat,x,y,z,a,b,c,angle=0){
-    const o=mesh(parent,sphere,mat,x,y,z)
-    o.scale.set(a,b,c);o.rotation.z=angle
-    return o
-  }
-  function curve(parent,points,radius,mat){
-    const path=new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(x,y,z)))
-    mesh(parent,new T.TubeGeometry(path,16,radius,9),mat,0,0,0)
-  }
-  function arm(side){
-    const grip=new T.Group()
-    column.add(grip)
-    oval(grip,cuff,side*29,5,31,66,39,26,-side*.26)
-    oval(grip,cuff,side*64,-7,34,44,38,26,-side*.29)
-    for(const dy of [0,4])curve(grip,[[side*79,dy,58],[side*41,10+dy,57],[side*15,14+dy,55],[0,16+dy,51]],.95,metal)
-    for(let i=0;i<4;i++){
-      const x=side*(i*21-32),y=28-i*1.4
-      curve(grip,[[x+side*32,7,37],[x+side*7,22,30],[x,y,13],
-        [x,y+1,-6],[x,18,-22],[x,-6,-26]],12-i*.48,cuff)
-    }
-    oval(grip,cuff,side*36,-19,31,43,23,20,side*.37)
-    curve(grip,[[side*44,-18,32],[side*12,-32,27],[-side*12,-32,22],[-side*31,-26,13]],15,cuff)
-    oval(grip,cuff,-side*31,-26,13,15,15,15)
-    const sleeve=new T.Group()
-    column.add(sleeve)
-    const rings=36,segments=32
-    const fabric=new T.CylinderGeometry(48,68,415,segments,rings)
-    const pos=fabric.attributes.position
-    for(let j=0;j<=rings;j++)for(let i=0;i<=segments;i++){
-      const k=j*(segments+1)+i,a=i/segments*Math.PI*2
-      const fold=1+.077*Math.sin(j*1.51+1.6*Math.cos(a+.15*j))+.022*Math.sin(j*2.7-a*3)
-      pos.setXYZ(k,pos.getX(k)*fold,pos.getY(k),pos.getZ(k)*fold)
-    }
-    fabric.computeVertexNormals()
-    mesh(sleeve,fabric,cloth,0,-225,0)
-    mesh(sleeve,new T.CylinderGeometry(39,46,54,32),cuff,0,-24,0)
-    for(const y of [-6,-16,-26,-35,-44])ring(sleeve,0,y,0,36-y*.18,5,cuff).rotation.x=Math.PI/2
-    mesh(sleeve,new T.CylinderGeometry(51,55,33,32),cloth,0,-65,0)
-    batch(sleeve)
-    batch(grip)
-    const down=new T.Vector3(0,-1,0),dir=new T.Vector3()
-    return (angle,shift)=>{
-      const t=side>0?shift*shift*(3-2*shift):0
-      const a=angle+side*.74
-      grip.position.set(Math.sin(a)*324*(1-t)+430*t,Math.cos(a)*324*(1-t)-238*t,6+65*Math.sin(Math.PI*t))
-      grip.rotation.z=-a+side*.06
-      sleeve.position.set(side*78,-9,34).applyQuaternion(grip.quaternion).add(grip.position)
-      dir.set(side*433,-310,163).sub(sleeve.position)
-      sleeve.scale.y=Math.max(1,dir.length()/395)
-      sleeve.quaternion.setFromUnitVectors(down,dir.normalize())
-    }
-  }
-  const left=arm(-1),right=arm(1)
+  const hands=driverHands(column)
   for(const group of [wheel,pod,deck,dials])batch(group)
   const ambient=new T.HemisphereLight(0xb7c7df,0x665956,.64)
   const fill=new T.DirectionalLight(0xffcd91,.53)
@@ -225,14 +157,8 @@ export function cockpit(layer,trim,cluster){
     camera.position.set(cx+ride.roll*420,-cy+ride.pitch*250+ride.height*230,eye)
     // Keep the zero-depth plane fixed against the wipers and mirrors.
     camera.setViewOffset(W,H,W/2-camera.position.x,H/2+camera.position.y,W,H)
-    const keyTurn=s.starter?-1.35:s.ignition==='running'?-.7:0
-    key.rotation.z+=(keyTurn-key.rotation.z)*-Math.expm1(-18*(s.frame??0))
-    const a=key.rotation.z-.81
-    loop.position.x=22*Math.sin(a)-3*Math.sin(s.time*6)*ride.roll*16
-    loop.position.y=-22*Math.cos(a)-11
-    loop.rotation.z=3*ride.roll
     wheel.rotation.z=-angle
-    left(angle,shift);right(angle,shift)
+    hands(angle,shift)
     for(const blade of blades)blade.rotation.x=ventPosition*.71
     lever.position.y=-13*Math.sin(ventPosition*.85)
     faces.needsUpdate=true

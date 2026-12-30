@@ -74,18 +74,25 @@ export function shaders(T, renderer, scene, camera) {
           }
           c+=wet*(vec3(.007,.009,.013)-c*.06);
           if(uv.y<.8){
+            // Worn arcs are fixed to the glass while the source travels
+            // across them. Moisture spreads the core into a wider aureole.
+            vec2 pane=uv*vec2(1440.,560.);
+            vec2 arc=pane-vec2(pane.x<780.?525.:974.,449.);
+            float radius=max(1.,length(arc));
+            vec2 radial=arc/radius;
+            float scratch=sin(radius*.91+.7*sin(radius*.33))*sin(radius*.39);
             vec3 glare=vec3(0.);
             for(int i=0;i<4;i++){
+              if(sources[i].z==0.)continue;
               vec2 d=(coord-sources[i].xy)*vec2(aspect,1.);
               float r2=dot(d,d);
-              float halo=.064/(1.+r2*450.);
+              float halo=.068/(1.+r2*450.)+.039*wet/(1.+r2*95.);
               float streak=.19/(1.+d.x*d.x*520.+d.y*d.y*125000.);
-              glare+=shine[i]*(halo+streak);
+              float along=dot(d,vec2(radial.y,radial.x));
+              float flare=.095/(1.+r2*320.+along*along*13500.);
+              float ring=1.-smoothstep(.0,.009,abs(sqrt(r2)-.044));
+              glare+=shine[i]*(halo+streak+flare*(.68+.54*scratch)+.017*ring*wet);
             }
-            // Fine arcs worn into the windshield only catch bright light.
-            vec2 pane=uv*vec2(1440.,560.);
-            float radius=length(pane-vec2(pane.x<780.?525.:974.,449.));
-            float scratch=sin(radius*.91+.7*sin(radius*.33))*sin(radius*.39);
             c+=glare*(.46+.85*wet+.15*scratch)*(1.-smoothstep(.72,.80,uv.y));
           }
         }

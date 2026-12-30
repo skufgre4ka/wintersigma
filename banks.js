@@ -81,6 +81,22 @@ export function snowBanks(){
   return {collide,dirty,depth,deform}
 }
 
+// Sweep a falling clump against the sloping glass and the bonnet. Both
+// endpoints are relative to the moving car, in metres above the road.
+export function catchSnow(x0,z0,y0,x,z,y){
+  const top=(z,y)=>z+y-1.72
+  const a=top(z0,y0),b=top(z,y)
+  if(a>0&&b<=0){
+    const t=a/(a-b),across=x0+(x-x0)*t,front=z0+(z-z0)*t
+    if(Math.abs(across)<.7&&front>.34&&front<=.89)
+      return {across:across/.7,down:(front-.34)/.55}
+  }
+  if(y0>.83&&y<=.83){
+    const t=(y0-.83)/(y0-y),front=z0+(z-z0)*t
+    if(front>.89&&front<1.98&&Math.abs(x0+(x-x0)*t)<.76)return {hood:true}
+  }
+}
+
 // One instanced draw for chunks and smaller grains. World-space velocities
 // include the car's momentum. Chunks bounce once, settle, then sink away.
 export function snowChunks(T,scene,banks){
@@ -115,23 +131,50 @@ export function snowChunks(T,scene,banks){
         vy:k*(1+3.45*f),spin:8*Math.cos(a),a,k,size,age:0,life:1.55+1.5*Math.random(),settled:false})
     }
   }
-  return (s,dt)=>{
+  return (s,dt,oldX=s.x,oldD=s.d)=>{
+    s.firGlass=null
     if(s.bankHit)scatter(s.bankHit)
+    if(s.shed){
+      const {x,y,d,side}=s.shed
+      for(let i=0;i<24&&pieces.length<limit;i++){
+        const k=.65+Math.random()*.7
+        pieces.push({x:x+.6*(Math.random()-.5),y:y+.42*Math.random(),d:d+.55*(Math.random()-.5),
+          vx:-side*(.4+Math.random()*1.5),vy:-Math.random(),vd:Math.random()-.5,
+          size:.024+.074*Math.random()**2,spin:Math.random()*11,a:i,k,age:0,life:2.4,
+          fir:true,raiseDust:i===0})
+      }
+    }
     if(!pieces.length)return
+    const sin=Math.sin(s.yaw),cos=Math.cos(s.yaw)
+    const oldHeight=elevation(oldD),height=elevation(s.d)
     let count=0
     for(const p of pieces){
       p.age+=dt
       if(p.age>p.life||Math.abs(p.d-s.d)>65)continue
       if(!p.settled){
+        const dx=p.x-oldX,dd=p.d-oldD,dy=p.y-oldHeight
         p.vx+=((s.wind||0)*.62-p.vx)*dt*.85
         p.vd*=Math.exp(-dt*.75)
         p.x+=dt*p.vx;p.d+=dt*p.vd
         p.y+=dt*(p.vy-4.905*dt);p.vy-=9.81*dt
+        if(p.fir&&p.vy<0&&p.y-height<1.4){
+          const x=p.x-s.x,d=p.d-s.d
+          const hit=catchSnow(dx*cos-dd*sin,dx*sin+dd*cos,dy,x*cos-d*sin,x*sin+d*cos,p.y-height)
+          if(hit){
+            if(!hit.hood){s.firGlass=hit;continue}
+            p.y=height+.83;p.vy*=-.23;p.fir=false;p.raiseDust=false
+          }
+        }
         p.a+=dt*p.spin
         const x=p.x-road(p.d)
         const floor=elevation(p.d)+banks.deform(x,ground(p.d,x),banks.depth(p.d,x))+p.size*.4
         if(p.y<floor&&p.vy<0){
           p.y=floor
+          if(p.raiseDust){
+            s.branchDust={x:p.x,d:p.d,height:floor-elevation(p.d)}
+            p.raiseDust=false
+          }
+          p.fir=false
           if(p.vy< -2.6&&!p.bounced){
             p.vy*=-.23;p.vx*=.43;p.vd*=.43;p.spin*=.35;p.bounced=true
           }else p.settled=true

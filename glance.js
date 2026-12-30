@@ -1,4 +1,4 @@
-// The view follows a held drag, Q/E or the right stick. Preserve the existing
+// The view follows a touch drag, Q/E or the right stick. Preserve the existing
 // hit targets for the heater, gearbox, radio, pedals and menus.
 export function glance(cabin,enabled){
   let drag=null,yaw=0,pitch=0,opening=0,target=0
@@ -13,7 +13,8 @@ export function glance(cabin,enabled){
   addEventListener('pointerup',tap)
   addEventListener('pointerdown',e=>{
     if(!enabled()||e.button!==0||drag||e.target.closest('button,input,select,a,header,footer,#stick,#tape,#levels,#touch,#cabin'))return
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,h:0,v:0}
+    // Track mouse travel only to distinguish a window click from a drag.
+    drag={id:e.pointerId,look:e.pointerType!=='mouse',x:e.clientX,y:e.clientY,h:0,v:0}
   })
   addEventListener('pointermove',e=>{
     if(drag?.id!==e.pointerId)return
@@ -75,9 +76,10 @@ export function glance(cabin,enabled){
       const rate=-Math.expm1(-dt*11)
       const depth=2*Math.tan(fov*Math.PI/360)
       const limit=Math.min(.53,.235*view.width*innerWidth/innerHeight*depth)
-      const horizontal=active?(drag?.h??((key.KeyE||0)-(key.KeyQ||0)||stick||0)):0
+      const gesture=drag?.look?drag:null
+      const horizontal=active?(gesture?.h??((key.KeyE||0)-(key.KeyQ||0)||stick||0)):0
       yaw+=(Math.max(-limit,Math.min(limit,horizontal))-yaw)*rate
-      pitch+=(Math.max(-.088,Math.min(.08,drag?.v||0))-pitch)*rate
+      pitch+=(Math.max(-.088,Math.min(.08,gesture?.v||0))-pitch)*rate
       const prior=opening
       opening+=Math.sign(target-opening)*Math.min(Math.abs(target-opening),dt*.68)
       if(opening!==prior)paint()

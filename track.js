@@ -2,7 +2,7 @@ import {strip,sample} from './snowpack.js'
 import {elevation} from './terrain.js'
 import {GLTFLoader} from './GLTFLoader.js'
 import {bridge,ground,period,railed,serviceLocation,stations,stopAt,stopSide} from './route.js'
-import {scenery as countryside} from './scenery.js?v=2'
+import {scenery as countryside} from './scenery.js?v=3'
 
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
@@ -271,6 +271,28 @@ export function track(T,scene,road){
       // Grazing reflections of the sky on ice and meltwater between ridges.
       float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
       outgoingLight+=vec3(.031,.048,.083)*grazing*grazing*wet*(ice+.36*pools+.13*ruts);
+      // One candidate crystal per patch, fixed in world space. A facet
+      // glints only when the eye passes through its narrow reflection.
+      vec2 patchUV=snowXZ*11.;
+      vec2 du=dFdx(patchUV),dv=dFdy(patchUV);
+      float light=max(outgoingLight.r,outgoingLight.b);
+      float powder=(1.-.91*wet)*(1.-.75*ruts*lane)*(1.-.8*slush);
+      float sparkle=powder*smoothstep(.018,.19,light)*(1.-smoothstep(8.,23.,vViewPosition.z));
+      if(sparkle>.025){
+        vec3 seed=fract(floor(patchUV).xyx*vec3(.1031,.1030,.0973));
+        seed+=dot(seed,seed.yzx+33.33);
+        seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+        vec2 delta=fract(patchUV)-(.19+.62*seed.xy);
+        vec2 viewRay=normalize(vec3(cameraPosition.xz-snowXZ,1.35)).xy;
+        float alignment=abs(fract(seed.z+dot(viewRay,seed.xy-.5)*3.)-.5);
+        float flash=1.-smoothstep(.002,.049,alignment);
+        // Invert the projected footprint. Grazing angles should still
+        // give a pinprick, even on a steep face of a snowbank.
+        float area=abs(du.x*dv.y-du.y*dv.x);
+        vec2 pixel=vec2(dot(delta,vec2(dv.y,-dv.x)),dot(delta,vec2(-du.y,du.x)))/max(.00001,area);
+        float point=(1.-smoothstep(.06,1.1,dot(pixel,pixel)))*(1.-smoothstep(.055,.34,area));
+        outgoingLight+=vec3(.64,.79,1.)*min(.75,light*2.5)*point*flash*sparkle;
+      }
       // Two broken streaks in the polished wheel paths. Position them on
       // the line between the actual viewer and the approaching headlamps.
       if(meeting.z>.001 && lane>.01){

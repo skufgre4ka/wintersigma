@@ -1,6 +1,6 @@
-import {cockpit} from './cockpit.js?v=3'
+import {cockpit} from './cockpit.js?v=4'
 // Native artwork coordinates shared by the instruments, wheel and hands.
-export function instruments(setHeat,turnKey){
+export function instruments(setHeat){
   const dash=document.getElementById('dash'),layer=document.createElement('canvas');
   const W=1774,H=887;
   layer.id='instruments';layer.width=W;layer.height=H;
@@ -70,13 +70,6 @@ export function instruments(setHeat,turnKey){
   dials.translate(-635,-608)
   dials.clip(gauges)
   let vent=-1,ventTarget=-1,dragY=0,dragStart=0
-  const key=document.createElement('button')
-  key.type='button';key.title='I · Зажигание'
-  key.setAttribute('aria-label',key.title)
-  Object.assign(key.style,{position:'absolute',left:100*1286/W+'%',top:100*688/H+'%',width:100*68/W+'%',height:100*80/H+'%',padding:0,
-    border:0,background:'transparent',cursor:'pointer',pointerEvents:'auto'})
-  key.onclick=()=>{turnKey();key.blur()}
-  dash.parentElement.append(key)
   const ventControl=document.createElement('button')
   ventControl.type='button'
   function selectHeat(position){
@@ -146,7 +139,6 @@ export function instruments(setHeat,turnKey){
     if(prior!==undefined&&prior!==s.gear)hold=.32
     prior=s.gear
     hold=Math.max(0,hold-dt)
-    key.hidden=third
     reach=Math.max(0,Math.min(1,reach+dt*(s.shiftingHand||hold>0?5.8:-4.3)))
     time+=dt;
     const speed=s.v*3.6;
@@ -181,5 +173,6 @@ export function instruments(setHeat,turnKey){
     dials.beginPath();dials.moveTo(0,0);dials.lineTo(0,-29);dials.stroke()
     dials.restore()
     render(s,wheel,reach,vent)
+    return cluster
   }
 }

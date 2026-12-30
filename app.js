@@ -1,7 +1,8 @@
 import {ignition} from './ignition.js'
-import {glance} from './glance.js'
+import {shafts} from './shafts.js'
+import {glance} from './glance.js?v=2'
 import {snowBanks,snowChunks} from './banks.js'
-import {wake,fogDensity} from './visibility.js'
+import {wake,fogDensity,openness} from './visibility.js'
 import {contact} from './snowpack.js'
 import {roadForces,suspension} from './ride.js?v=65'
 import {elevation,grade} from './terrain.js'
@@ -10,22 +11,22 @@ import {gearbox} from './gearbox.js?v=4'
 import {gamepad,press,turnWheel} from './controls.js'
 import {mobile} from './mobile.js?v=3'
 import {sound} from './sound.js?v=9'
-import {instruments} from './instruments.js?v=34'
+import {instruments} from './instruments.js?v=36'
 import {dashboardToy} from './toy.js?v=2'
-import {shaders} from './shaders.js?v=9'
+import {shaders} from './shaders.js?v=10'
 import {radio} from './radio.js?v=pages6'
-import {mirrors} from './mirrors.js?v=17'
+import {mirrors} from './mirrors.js?v=18'
 import * as T from './three.js'
 import {step as a} from './arcade.js?v=64'
 import {step as b} from './rwd.js?v=64'
 import {step as drift} from './drift.js?v=64'
 import {score} from './score.js'
-import {wind} from './wind.js?v=7'
-import {track} from './track.js?v=9'
+import {wind} from './wind.js?v=8'
+import {track} from './track.js?v=11'
 import {road,serviceLocation} from './route.js'
-import {forest} from './forest.js?v=7'
+import {forest} from './forest.js?v=8'
 import {lighting} from './light.js?v=13'
-import {traffic} from './traffic.js?v=15'
+import {traffic} from './traffic.js?v=17'
 import {car} from './car.js?v=6'
 import {loadVaz} from './vaz.js?v=5'
 import {hood} from './hood.js?v=2'
@@ -34,7 +35,7 @@ import {horizon,sky as heavens} from './sky.js'
 import {warming} from './warm.js?v=2'
 import {pendant} from './pendant.js'
 import {filmGrain} from './grain.js?v=2'
-import {glass,drops,condensation} from './glass.js?v=22'
+import {glass,drops,condensation} from './glass.js?v=23'
 const $=id=>document.getElementById(id),mode=$('mode'),weather=$('weather'),ctx=$('snow').getContext('2d')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(63,2,.055,240),renderer=new T.WebGLRenderer({canvas:$('world'),antialias:true})
 scene.background=new T.Color(0x19191f);scene.fog=new T.FogExp2(0x39343a,.018)
@@ -42,6 +43,7 @@ horizon(T)
 const heading=d=>Math.atan(road(d+.5)-road(d-.5))
 const updates=[track,forest,lighting,traffic,car].map(f=>f(T,scene,road))
 const banks=snowBanks(),chunks=snowChunks(T,scene,banks)
+const scatterLight=shafts(T,scene)
 const draw=shaders(T,renderer,scene,camera)
 const dash=$('dash')
 const cabin=document.createElement('div')
@@ -55,7 +57,7 @@ const fir=pendant(cabin,dash.src)
 dash.style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,72% 27%,72% 45%,79% 45%,79% 27%,72% 27%,0 0)'
 let heat=1
 const motor=ignition()
-const gauges=instruments(level=>{heat=level},motor.toggle)
+const gauges=instruments(level=>{heat=level})
 const toy=dashboardToy(cabin)
 // The driver's head follows only part of the movement of the car.
 // The cabin and the bonnet share this motion. Shifts are in window heights.
@@ -72,7 +74,7 @@ function animateCabin(dt,input){
     cabin.style.transform=`translate3d(${x*innerHeight}px,${y*innerHeight}px,0) rotate(${tilt}rad) scale(1.075)`
   }
   fir(s,dt,!third)
-  gauges(s,steer,input,dt,third)
+  return gauges(s,steer,input,dt,third)
 }
 const updateAudio=sound(radio())
 for(const id of ['fm','deck','dial']){
@@ -209,7 +211,9 @@ function frame(now){
 const stick=pad()
 if(launch.paused()){last=now;requestAnimationFrame(frame);return}
 const dt=Math.min(.09,Math.max(.001,(now-last)/1000));last=now
-const w=sky(dt),snow=[0,.38,.72,1][w],grip=[1,.83,.57,.72][w]
+const w=sky(dt),open=openness(s.d)
+const fall=weather.selectedIndex===4 ? .42+.58*open : 1
+const snow=[0,.38,.72,1][w]*fall,grip=[1,.83,.57,.72][w]
 
 const input={gas:keys.KeyW||keys.ArrowUp||0,brake:keys.KeyS||keys.ArrowDown||0,hand:keys.Space||handTap,steer:(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0)}
 handTap=0
@@ -267,6 +271,7 @@ toy(s.ride,h)
 recover(dt)
 scene.fog.density+=(fogDensity(s,w)-scene.fog.density)*(1-Math.exp(-dt*1.45))
 firmament(s,dt,w)
+s.braking=!!(input.brake||input.hand)
 hit=updates[3](s,dt,oldD,oldX,snow)||hit
 wake(s,updates[3].fleet,dt,snow,surface.value)
 score(s,dt,hit)
@@ -276,10 +281,14 @@ refuelButton.hidden=!atPump
 if(!atPump)refueling=false
 if(atPump&&refueling)s.fuel=Math.min(42,s.fuel+4.2*dt)
 refuelButton.textContent=s.fuel>=41.99?'БАК ПОЛНЫЙ · 42 л':`УДЕРЖИВАЙ · ЗАПРАВКА ${s.fuel.toFixed(1)} / 42 л`
-blow(s,dt,w,$('air').selectedIndex)
+blow(s,dt,w,$('air').selectedIndex,open,fall)
 s.steer=steer;s.hand=input.hand
-chunks(s,dt)
-updates[0](s,surface.value,banks);updates[1](s);updates[2](s,w,highBeam,updates[3].fleet,dt);updates[4](s,dt,third,input.brake||input.hand)
+updates[0](s,surface.value,banks)
+updates[1](s,!launch.open)
+updates[2](s,w,highBeam,updates[3].fleet,dt)
+updates[4](s,dt,third,s.braking)
+chunks(s,dt,oldX,oldD)
+scatterLight(s,snow,highBeam)
 orbit+=((third?((keys.KeyE||0)-(keys.KeyQ||0)||stick?.look||0)*1.28:0)-orbit)*(1-Math.exp(-dt*6))
 s.cabinPose=sway(s.ride,s.head)
 headView.update(s,dt,keys,stick?.look,view,camera.fov)
@@ -310,10 +319,11 @@ if(s.jolt){
 }
 bonnet.update(s,camera,s.cabinPose,view.top+view.height*.5-.5,!third,dt,snow)
 imprint(s,dt,snow)
-vaz.update(s,dt,!!(input.brake||input.hand),highBeam)
+vaz.update(s,dt,s.braking,highBeam)
 const look=$('look').selectedIndex
 ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);$('dash').hidden=third
-const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat,s.spray,s)
+const cluster=animateCabin(dt,input)
+const phase=glass(third?null:ctx,ctx.canvas.width,ctx.canvas.height,dt,snow,s.v,wipe,s.wind,autoWipe,look,heat,s.spray,s,cluster)
 // The mirrors go first: they borrow a corner of the canvas that is drawn next.
 // Nothing moves in between, so the world matrices are still valid.
 scene.matrixWorldAutoUpdate=!reflect(s,dt)
@@ -325,7 +335,7 @@ if(!launch.open){
   updateAudio(s,input,dt,third,phase,snow,dir-s.yaw)
 }
 document.getElementById('gear').textContent=s.gear===-1?'R':s.gear===0?'N':s.gear??1
-animateCabin(dt,input);grain(dt)
+grain(dt)
 wipe=false
 $('speed').textContent=Math.round(s.v*3.6);$('dist').textContent=Math.round(s.d)+' м'
 $('angle').textContent=Math.abs(s.slip)>.04?Math.round(Math.abs(s.slip)*57.296)+'°':''

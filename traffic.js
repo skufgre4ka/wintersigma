@@ -2,7 +2,7 @@ import {elevation,grade} from './terrain.js'
 import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=6';
 import {winterCoat} from './coat.js';
 import {ribbons} from './marks.js?v=6';
-import {plume} from './plume.js?v=4';
+import {plume} from './plume.js?v=6';
 import {roofTree} from './fir.js';
 import {touch,strike,coast} from './crash.js';
 import {debris} from './debris.js?v=2';
