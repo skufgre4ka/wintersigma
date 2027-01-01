@@ -16,7 +16,10 @@ function lateral(angle, capacity) {
 export function step(s, i, dt, grip=1, surface='snow') {
   const road = roads[surface] ?? roads.snow
   const v = s.v
-  const mu = road.friction * clamp(grip, .45, 1.15)
+  const scale = clamp(grip, .45, 1.15)
+  const frontMu = scale*(s.road ? .58*s.road.front : road.friction)
+  const rearMu = scale*(s.road ? .58*s.road.rear : road.friction)
+  const mu = .5*(frontMu+rearMu)
   const traction = 9.81 * mu
   const gas = clamp((i.gas ?? 0) * (i.drive ?? 1), 0, 1.4)
   const brake = i.brake ?? 0
@@ -29,14 +32,16 @@ export function step(s, i, dt, grip=1, surface='snow') {
   const drive = gas * (1-brake) * (1-hand) * 5.4 / (1+.025*v)
   const slowing = traction * (.91*brake + .26*hand) + (i.engineBrake ?? 0)
   const load = s.load = relax(s.load ?? 0, clamp((slowing-drive)/6,-1,1), 6, dt)
-  const front = traction * (.53 + .11*load + .05*hand)
-  const rear = traction - front
+  const share = .53 + .11*load + .05*hand
+  const front = 9.81 * frontMu * share
+  const rear = 9.81 * rearMu * (1-share)
   const spin = s.wheelSpin = relax(s.wheelSpin ?? 0,
     clamp((drive / rear - .55) * .85 + hand, 0, 1), 8, dt)
   const rearGrip = rear * (1-.69*spin) * (1-.61*hand)
   const frontGrip = front * (1-.46*brake)
   const push = Math.min(drive, rear) * (1-.35*spin)
-  s.v = clamp(v + dt*(push - slowing - road.resistance - .0015*v*v - traction*.45*s.slip*s.slip), 0, 50)
+  const resistance = road.resistance - (surface==='snow' ? .13*(s.road?.ice??0) : 0)
+  s.v = clamp(v + dt*(push - slowing - resistance - .0015*v*v - traction*.45*s.slip*s.slip), 0, 50)
 
   // Contact patches move sideways as the chassis rotates around its centre.
   const yawRate = (s.courseRate ?? 0) + (s.slipRate ?? 0)

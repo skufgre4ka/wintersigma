@@ -64,7 +64,7 @@ export function createSteering(T, model) {
     for (const { pivot, spin, front, radius } of wheels) {
       if (front) pivot.rotation.y = -delta
       const rolling = front ? 1 : 1 - lock
-      spin.rotation.x = (spin.rotation.x + direction * (s.v + (front ? 0 : s.snowSpin || 0)) * dt * rolling / radius) % (2 * Math.PI)
+      spin.rotation.x = (spin.rotation.x + direction * (s.v + (front ? 0 : (s.snowSpin || 0) + (s.freeSpin || 0))) * dt * rolling / radius) % (2 * Math.PI)
     }
     return delta * 1.25
   }

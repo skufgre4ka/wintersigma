@@ -1,9 +1,10 @@
-import {bridge,kindAt,lakeAt,serviceSide,stopSide} from './route.js'
+import {elevation} from './terrain.js'
+import {bridge,ground,kindAt,lakeAt,serviceSide,stopSide} from './route.js'
 // A fixed seed keeps the forest in place when road segments are recycled.
 function random(seed){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 }
-function spruce(kind){
+export function spruce(kind){
   const c=document.createElement('canvas');
   c.width=448;c.height=1024;
   const g=c.getContext('2d'), r=random(3719+kind*3457);
@@ -122,6 +123,36 @@ function birch(){
   return c
 }
 
+// Pick a windward spruce only when enough wind has built up. Use road
+// coordinates so recycling the tree instances cannot move a release.
+export function looseSnow(s,spruces,dt,road){
+  const gust=Math.abs(s.wind||0)
+  if(gust<.32)return
+  s.nextFall=(s.nextFall??1.7)-dt*Math.min(1.3,gust)
+  if(s.nextFall>0)return
+  s.nextFall=.6
+  const side=-Math.sign(s.wind),sin=Math.sin(s.yaw),cos=Math.cos(s.yaw)
+  let best=Infinity,branch
+  for(const trees of spruces)for(const tree of trees){
+    const {x,d,h,w,y}=tree
+    const gap=d-s.d
+    if(gap<9||gap>48||s.lastFir===d)continue
+    const offset=side*(x-road(d))
+    if(offset>13||offset<7)continue
+    const ahead=gap*cos+(x-s.x)*sin,across=(x-s.x)*cos-gap*sin
+    if(ahead<10||Math.abs(across)>.88*ahead)continue
+    const score=Math.abs(ahead-19-s.v*.48)+Math.abs(across)*.4
+    if(score>=best)continue
+    best=score
+    branch={x:x-side*w*.25,d,y:y+Math.min(5.5,h*.43),side}
+  }
+  if(branch){
+    s.lastFir=branch.d
+    s.nextFall=6+3*Math.sin(branch.d)
+  }
+  return branch
+}
+
 export function forest(T,scene,road){
   const rows=66, layers=5, spacing=4.2;
   const plane=new T.PlaneGeometry(1,1);
@@ -136,9 +167,10 @@ export function forest(T,scene,road){
     scene.add(mesh);
     return {mesh,trees:[]};
   });
+  const spruces=[batches[0].trees,batches[1].trees]
   const matrix=new T.Matrix4(),color=new T.Color();
   let start=NaN,lastTime=0,wind=0;
-  return s=>{
+  return (s,active=true)=>{
     const time=s.time||0;
     const dt=Math.max(0,Math.min(.1,time-lastTime));
     lastTime=time;
@@ -178,7 +210,7 @@ export function forest(T,scene,road){
           h*=grown;w*=grown;
           const x=road(d)+side*away,b=batches[kind];
           b.mesh.setColorAt(b.trees.length,color.setScalar((.54+.46*r())*(1-.11*n)));
-          b.trees.push({x,d,w,h,phase:d*.23+x*.41,freq:1.1+9/h});
+          b.trees.push({x,d,w,h,y:elevation(d)+ground(d,side*away),phase:d*.23+x*.41,freq:1.1+9/h});
         }
       }
       for(const b of batches){
@@ -186,14 +218,20 @@ export function forest(T,scene,road){
         b.mesh.instanceColor.needsUpdate=true;
       }
     }
+    s.shed=active&&looseSnow(s,spruces,dt,road)
+    if(s.shed)s.firTime=time
     for(const {mesh,trees} of batches){
       for(let j=0;j<trees.length;j++){
-        const {x,d,h,w,phase,freq}=trees[j];
+        const {x,d,h,w,y,phase,freq}=trees[j];
         const dx=s.x-x,dz=d-s.d,inv=1/Math.sqrt(dx*dx+dz*dz+.0001);
         const u=dx*inv,v=dz*inv;
         // Shear the vertical axis and shift its midpoint to anchor the roots.
-        const bend=wind*h*(.031+.019*Math.sin(time*freq+phase)+.008*Math.sin(time*2.7-d*.16));
-        matrix.set(v*w,bend,u,x+bend*.5, 0,h,0,h*.5-.2, -u*w,0,v,-d, 0,0,0,1);
+        let bend=wind*h*(.031+.019*Math.sin(time*freq+phase)+.008*Math.sin(time*2.7-d*.16));
+        if(d===s.lastFir){
+          const age=time-s.firTime
+          bend+=wind*.35*Math.sin(age*12)*Math.exp(-age*3.4)
+        }
+        matrix.set(v*w,bend,u,x+bend*.5, 0,h,0,y+h*.5-.2, -u*w,0,v,-d, 0,0,0,1);
         mesh.setMatrixAt(j,matrix);
       }
       mesh.instanceMatrix.needsUpdate=true;

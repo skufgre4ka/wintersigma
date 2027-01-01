@@ -1,3 +1,4 @@
+import {elevation} from './terrain.js'
 // Broken glass and bits of lamps. They fly off, bounce once or twice and stay
 // on the road until newer ones take their place.
 const count=140
@@ -36,7 +37,7 @@ export function debris(T,scene){
           p.y=.05;p.vy*=-.3;p.vx*=.45;p.vz*=.45;p.spin*=.4
           if(Math.hypot(p.vx,p.vz)<.2&&p.vy<.4){p.still=true;p.a=p.b=.12}
         }
-        pose.position.set(p.x,p.y,p.z);pose.rotation.set(p.a,p.b*3,p.b);pose.scale.setScalar(p.size);pose.updateMatrix()
+        pose.position.set(p.x,p.y+elevation(-p.z),p.z);pose.rotation.set(p.a,p.b*3,p.b);pose.scale.setScalar(p.size);pose.updateMatrix()
         mesh.setMatrixAt(i,pose.matrix)
       })
       if(moving)mesh.instanceMatrix.needsUpdate=true

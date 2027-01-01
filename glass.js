@@ -9,8 +9,9 @@ const sideWindow=new Path2D('M0 32 Q135 72 197 112 Q219 128 225 160 L281 368 L27
 const filmHeight=560
 export const condensation={canvas:null,strength:0,version:0}
 let warmth=.28,mist=.82,fog,film,tracks,elapsed=0
-function water(dt,heat,snow){
-  warmth+=([.02,.52,1][heat]-warmth)*(1-Math.exp(-dt*.14))
+function water(dt,heat,snow,car){
+  const supply=car?.ignition==='off'?0:.42+.58*(car?.warmth??1)
+  warmth+=([.02,.52,1][heat]*supply-warmth)*(1-Math.exp(-dt*.14))
   mist+=(Math.min(1,(1.08+.35*snow)*(1-warmth))-mist)*(1-Math.exp(-dt*.19))
   elapsed+=dt
   tracks.globalCompositeOperation='source-over'
@@ -47,7 +48,7 @@ function water(dt,heat,snow){
     }
   }
 }
-function updateFilm(){
+function updateFilm(open){
   condensation.strength=mist
   if(elapsed<.05&&condensation.version)return
   tracks.globalCompositeOperation='destination-out'
@@ -57,9 +58,16 @@ function updateFilm(){
   film.drawImage(fog.canvas,0,0)
   film.globalCompositeOperation='destination-out'
   film.drawImage(tracks.canvas,0,0)
+  if(open>0){
+    film.save()
+    film.scale(.5,.5)
+    film.clip(sideWindow)
+    film.clearRect(0,0,300,30+690*open)
+    film.restore()
+  }
   condensation.version++;elapsed=0
 }
-let frost,flake,crystals,phase=1,carry=0,age=0,wet;
+let frost,flake,crystals,phase=1,carry=0,age=0,wet,edgeIce,reflection;
 let ice,innerIce,mirrorCarry=0;
 const pivots=[525,974];
 const pivotY=449,armLength=224,halfBlade=164,parkAngle=-.235;
@@ -72,17 +80,22 @@ function layer(w,h){
 }
 function prepare(){
   fog=layer(720,filmHeight/2);film=layer(720,filmHeight/2);tracks=layer(720,filmHeight/2)
+  edgeIce=layer(W,435)
+  // Downsampling the live dials softens the virtual image in the glass.
+  reflection=layer(164,52)
   condensation.canvas=film.canvas
   tracks.scale(.5,.5)
   fog.scale(.5,.5)
   fog.fillStyle='#bdcad4'
   fog.fill(windshield,'evenodd');fog.fill(sideWindow)
   fog.globalCompositeOperation='destination-out'
-  // Cut both arcs in one pass so overlap retains the same 30% film.
+  // Both arcs share a feathered boundary where water collects.
   const swept=new Path2D()
   for(const x of pivots)swept.addPath(sweptArea(x,0,-1.69))
-  fog.globalAlpha=.7
+  fog.filter='blur(4px)'
+  fog.globalAlpha=.82
   fog.fill(swept)
+  fog.filter='none'
   fog.globalAlpha=1
   const dash=document.getElementById('dash')
   function trimFilm(){
@@ -122,6 +135,16 @@ function prepare(){
   }
   flake=c.canvas;
   crystals=Array.from({length:8},(_,n)=>n<5?star():clump());
+  // Frost grows inward from the cold seals. Reuse this pattern as it thaws.
+  edgeIce.clip(windshield)
+  for(let i=0;i<3200;i++){
+    const x=308+Math.random()*1132
+    const depth=Math.random()**3*(18+11*Math.sin(x*.042)+8*Math.cos(x*.17))
+    const top=76+Math.max(0,600-x)**2*.00028
+    const size=2+Math.random()*10
+    edgeIce.globalAlpha=.15+Math.random()*.5
+    edgeIce.drawImage(flake,x,i%3?top+depth:429-depth,size,size)
+  }
 }
 // A six-armed snowflake, slightly irregular and half melted at the centre.
 function star(){
@@ -157,7 +180,7 @@ function clump(){
 }
 // A large flake sticks to the glass until a wiper takes it or it melts.
 function stick(x,y){
-  const d=13+15*Math.random()**1.6;
+  const d=9+11*Math.random()**1.6;
   frost.save();
   frost.globalAlpha=.72+.28*Math.random();
   frost.translate(x,y);frost.rotate(Math.random()*6.284);
@@ -265,7 +288,7 @@ function sweep(blade,a,b,finish){
     else pending[count++]=snow;
   }
   pending.length=count;
-  if(blade.load.length){
+  if(blade.load.length||salt>.025){
     // Thin wet trails follow fixed points along the rubber.
     const start=pose(x,a);
     for(const offset of [-122,-116,-45,74,78,139]){
@@ -273,7 +296,7 @@ function sweep(blade,a,b,finish){
       const dy=start.cy-pivotY+offset*Math.sin(start.rubber);
       const from=Math.atan2(dy,dx);
       const moisture=.5+.5*Math.sin(5*b+offset*.13);
-      wet.strokeStyle='rgba(220,229,240,'+(.015+.055*moisture)+')';
+      wet.strokeStyle=(salt>.1?'rgba(181,165,144,':'rgba(220,229,240,')+(.015+(.055+.09*salt)*moisture)+')';
       wet.lineWidth=offset===-45||offset===74?3.5:1.2;
       wet.beginPath();
       wet.arc(x,pivotY,Math.hypot(dx,dy),from,from+b-a,b<a);
@@ -281,7 +304,7 @@ function sweep(blade,a,b,finish){
     }
     if(finish){
       frost.globalCompositeOperation='source-over';
-      snowLine(frost,blade,b,Math.sign(b-a),true);
+      if(blade.load.length)snowLine(frost,blade,b,Math.sign(b-a),true);
       blade.load.length=0;
       frost.globalCompositeOperation='destination-out';
     }
@@ -323,17 +346,83 @@ function blade(c,x,a,look){
   c.restore();
 }
 let deposits=0
-export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
+// Slush hits the outside layer. The existing swept polygons remove the
+// splashes and the refracting beads together, leaving thin dirty arcs.
+let sprayCarry=0,salt=0
+function splash(spray,dt){
+  salt*=Math.exp(-dt*.44)
+  if(!spray?.strength)return
+  const {strength,side,wet:water}=spray
+  salt=Math.min(1,salt+dt*strength*water*4)
+  deposits=Math.min(1,deposits+dt*strength*5)
+  sprayCarry+=dt*strength*670
+  frost.save()
+  while(sprayCarry>=1){
+    sprayCarry--
+    const x=820+side*272+(Math.random()-.5)*675
+    const y=415-255*Math.random()**1.65
+    const r=1+Math.random()**3*9
+    frost.globalAlpha=.16+Math.random()*.37
+    frost.fillStyle=Math.random()<water?'#827366':'#d7e1eb'
+    frost.beginPath()
+    frost.ellipse(x,y,r*.64,r*1.5,side*.77,0,Math.PI*2)
+    frost.fill()
+    if(r>4&&drops.length<125)drops.push({x,y,r:Math.min(4.2,r*.46),seed:Math.random()*6.28,melt:0})
+  }
+  frost.restore()
+}
+
+function reflectedDials(ctx,cluster,car){
+  if(!cluster)return
+  reflection.clearRect(0,0,164,52)
+  reflection.drawImage(cluster,0,0,164,52)
+  const {ride,head,cabinLight}=car
+  const dim=1/(1+2.6*cabinLight.r+1.5*(car.eye||0))
+  const x=718+ride.roll*90-head.lean*140,y=391+ride.pitch*56+head.nod*90
+  ctx.save()
+  ctx.globalCompositeOperation='screen'
+  ctx.globalAlpha=(.135+.07*car.dark)*dim
+  ctx.translate(x,y)
+  ctx.transform(1,-.018,-.22,-1,0,0)
+  ctx.drawImage(reflection.canvas,-195,-39,390,78)
+  // Fainter second image from the outer surface of the laminated pane.
+  ctx.globalAlpha*=.28
+  ctx.drawImage(reflection.canvas,-194,-36,390,78)
+  ctx.restore()
+}
+
+export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1,spray=null,car=null,cluster=null){
+  const bank=car?.bankHit
   deposits=Math.min(1,deposits+dt*snow*(.37+.016*speed+.09*Math.abs(wind)))
   if(!snow)deposits=Math.max(0,deposits-dt*.3)
-  if(auto&&deposits>=1&&snow>0)wipe=true
+
   if(!frost){
     prepare();
-    for(let n=0;n<850*snow;n++)impact(n%3===0);
+    for(let n=0;n<440*snow;n++)impact(n%3===0);
     for(let n=0;n<330*snow;n++){deposit(ice);deposit(innerIce);}
   }
+  if(bank?.front&&bank.strength>.14){
+    frost.globalCompositeOperation="source-over"
+    const {side,strength}=bank
+    // Loose clumps land on the struck side of the windscreen. The same
+    // melt and wiper paths apply to them as to falling snow.
+    for(let i=0;i<strength*67;i++){
+      const x=820+side*(492-Math.random()**1.5*555)
+      const y=421-Math.random()**1.35*(85+211*strength)
+      stick(x,y)
+    }
+    deposits=Math.min(1,deposits+strength*1.6)
+  }
+  if(car?.firGlass){
+    const {across,down}=car.firGlass
+    frost.globalCompositeOperation='source-over'
+    for(let i=0;i<10;i++)stick(875+446*across+48*(Math.random()-.5),122+272*down+42*(Math.random()-.5))
+    deposits=1
+  }
+  splash(spray,dt)
+  if(auto&&deposits>=1&&(snow>0||salt>.025||bank?.front||car?.firGlass))wipe=true
   if(wipe && phase>=1){phase=0;deposits=0}
-  water(dt,heat,snow)
+  water(dt,heat,snow,car)
   age+=dt;
   if(age>.33){
     frost.globalCompositeOperation='destination-out';
@@ -359,7 +448,7 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
   mirrorCarry+=Math.min(.1,dt)*snow*(14+speed*.5+snow*19);
   while(mirrorCarry>=1){deposit(ice);deposit(innerIce);mirrorCarry--;}
   frost.globalCompositeOperation='source-over';
-  carry+=Math.min(.1,dt)*snow*(110+speed*10);
+  carry+=Math.min(.1,dt)*snow*(75+speed*7);
   while(carry>=1){impact(Math.random()<.13);carry--;}
   const old=phase;
   phase=Math.min(1,phase+dt/.97);
@@ -376,10 +465,13 @@ export function glass(ctx,w,h,dt,snow,speed,wipe,wind,auto,look=0,heat=1){
   if(!ctx)return phase;
   ctx.save();
   ctx.scale(w/W,h/H);
-  updateFilm()
-  ctx.globalAlpha=mist*.47;ctx.drawImage(film.canvas,0,0,W,filmHeight);ctx.globalAlpha=1
+  updateFilm(car?.windowOpen??0)
   ctx.save()
   ctx.clip(windshield,'evenodd')
+  ctx.globalAlpha=mist*mist*(.17+.59*snow)
+  ctx.drawImage(edgeIce.canvas,0,0)
+  reflectedDials(ctx,cluster,car)
+  ctx.globalAlpha=1
   ctx.drawImage(frost.canvas,0,0);
   ctx.drawImage(wet.canvas,0,0);
 

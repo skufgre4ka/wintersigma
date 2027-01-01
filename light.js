@@ -1,5 +1,27 @@
+import {elevation,grade} from './terrain.js'
 import {lit,serviceSide} from './route.js'
 import {moonAt} from './sky.js'
+
+// Project a reflector pattern onto the world. Coordinates are slopes relative
+// to the lamp axis. The low beam rises on the verge, away from oncoming cars.
+function reflector(T,high){
+  const size=256, pixels=new Uint8Array(size*size*4)
+  const spread=Math.tan(high?.35:.51)
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const x=((i+.5)*2/size-1)*spread, y=((j+.5)*2/size-1)*spread
+    const cutoff=.018+.04*T.MathUtils.smoothstep(x,0,.24)
+    const mask=high?1:1-.975*T.MathUtils.smoothstep(y,cutoff-.012,cutoff+.01)
+    const core=Math.exp(-x*x*(high?46:17)-y*y*(high?100:156))
+    const spill=Math.exp(-y*y*19)
+    const value=mask*(.72*core+.28*spill)
+    pixels.fill(Math.round(value*255),4*(j*size+i),4*(j*size+i+1))
+  }
+  const map=new T.DataTexture(pixels,size,size)
+  map.magFilter=map.minFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+
 // Winter sodium lamps and switchable headlights. All light slots are recycled.
 export function lighting(T,scene,road) {
   const sky=new T.HemisphereLight(0xb7bdde,0x806454,.23);
@@ -8,8 +30,10 @@ export function lighting(T,scene,road) {
   moon.position.set(moonAt[0]*20,14,moonAt[2]*20);
   scene.add(sky,moon);
   // Left and right headlight. The right one reaches further along the verge.
+  const low=reflector(T,false),high=reflector(T,true)
   const beams=[-1,1].map(side=>{
-    const beam=new T.SpotLight(0xfff0de,19.5,58,.47,.73,1);
+    const beam=new T.SpotLight(0xfff3e5,32,58,.51,.73,1);
+    beam.map=low
     beam.userData.side=side;
     scene.add(beam,beam.target);
     return beam;
@@ -73,7 +97,7 @@ export function lighting(T,scene,road) {
     for(const light of pools){
       const dx=x-light.position.x,dz=z-light.position.z,r2=dx*dx+dz*dz
       const power=light.intensity/(50+r2)*(1-T.MathUtils.smoothstep(r2,90,420))
-      const scale=h/Math.max(2,light.position.y-h)
+      const scale=h/Math.max(2,light.position.y-elevation(-z)-h)
       sx+=dx*power*scale;sz+=dz*power*scale;total+=power
     }
     // Headlights also cast a moving shadow behind forecourt posts and pumps.
@@ -94,7 +118,8 @@ export function lighting(T,scene,road) {
       return
     }
     m.visible=true
-    m.position.set(x+sx*.48,ground,z+sz*.48)
+    m.position.set(x+sx*.48,ground+elevation(-z-sz*.48),z+sz*.48)
+    m.rotation.x=Math.atan(grade(-m.position.z))
     m.rotation.y=yaw
     const cs=Math.cos(yaw),sn=Math.sin(yaw)
     m.scale.set((w+Math.abs(sx*cs-sz*sn))*1.28,1,(b+Math.abs(sz*cs+sx*sn))*1.15)
@@ -103,22 +128,26 @@ export function lighting(T,scene,road) {
   let ambient=.23,first=NaN,lastWeather=-1,lastBeam;
   const cabinLight=new T.Color()
   const cabinLamps=[...slots,...local].map(()=>({across:0,ahead:0,strength:0,warm:false}))
-  return (s,weather=1,highBeam=false,fleet=[])=>{
+  let adaptation
+  return (s,weather=1,highBeam=false,fleet=[],dt=0)=>{
     const dx=Math.sin(s.yaw),dz=-Math.cos(s.yaw);
-    const height=.67+(s.ride?.height??0);
-    const aim=highBeam?65:17;
+    const baseY=elevation(s.d),slope=grade(s.d)
+    const height=baseY+.67+(s.ride?.height??0);
+    const bodyPitch=(s.ride?.pitch??0)*.46
+    const aim=highBeam?65:22;
     for(const beam of beams){
       const {side}=beam.userData,near=.56*side,far=highBeam?1.1*side:side<0?-1.5:2.6;
-      beam.position.set(s.x+2.05*dx-near*dz,height,-s.d+2.05*dz+near*dx);
-      beam.target.position.set(s.x+aim*dx-far*dz,highBeam?.32:side<0?-.62:-.42,-s.d+aim*dz+far*dx);
+      beam.position.set(s.x+2.05*dx-near*dz,height-slope*(2.05*dz+near*dx),-s.d+2.05*dz+near*dx);
+      beam.target.position.set(s.x+aim*dx-far*dz,baseY+aim*bodyPitch-slope*(aim*dz+far*dx)+(highBeam?.16:side<0?-.14:-.04),-s.d+aim*dz+far*dx);
     }
     nose.lerpVectors(beams[0].position,beams[1].position,.5)
     aimed.lerpVectors(beams[0].target.position,beams[1].target.position,.5)
     if(highBeam!==lastBeam||weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
       for(const beam of beams){
-        beam.distance=highBeam?130-20*haze:68-13*haze;
-        beam.angle=highBeam?.31:.47;
+        beam.distance=highBeam?146-32*haze:75-15*haze;
+        beam.angle=highBeam?.35:.51;
+        beam.map=highBeam?high:low;
         beam.penumbra=highBeam?.55:.73;
         beam.userData.glow=highBeam?1:.68;
       }
@@ -127,26 +156,26 @@ export function lighting(T,scene,road) {
     const start=Math.floor((s.d+10)/spacing)-1;
     if(start!==first || weather!==lastWeather){
       const haze=[.65,1,1.42,1.65][weather]??1;
-      ambient=.17+.06*haze;
+      ambient=.085+.027*haze;
       for(let j=0;j<count;j++){
         const k=start+j,d=k*spacing+10,z=-d;
         const side=-serviceSide(d)||(k%4===3?-1:1);
         const x=road(d)+7.25*side,lx=x-3.15*side;
-        const slot=slots[j],warm=k%3!==2;
+        const slot=slots[j],warm=k%3!==2,y=elevation(d);
         slot.fault=(k%20+20)%20===7
         slot.on=lit(d)
         slot.power=+slot.on
         slot.halo.visible=slot.on
         const thick=slot.on?1:0
-        slot.color.setHex(warm?0xffb051:0xc2d7ff);
-        box(pole,j*3,x,3.8,z,.18*thick,7.6*thick,.18*thick);
-        box(pole,j*3+1,x-1.6*side,7.48,z,3.25*thick,.11*thick,.11*thick);
-        box(pole,j*3+2,lx,7.42,z,.94*thick,.18*thick,.43*thick);
-        box(bulb,j,lx,7.27,z,thick,thick,thick);
+        slot.color.setHex(warm?0xffc383:0xc2d7ff);
+        box(pole,j*3,x,y+3.8,z,.18*thick,7.6*thick,.18*thick);
+        box(pole,j*3+1,x-1.6*side,y+7.48,z,3.25*thick,.11*thick,.11*thick);
+        box(pole,j*3+2,lx,y+7.42,z,.94*thick,.18*thick,.43*thick);
+        box(bulb,j,lx,y+7.27,z,thick,thick,thick);
         bulb.setColorAt(j,new T.Color(warm?0xffedb2:0xecf5ff));
-        slot.halo.position.set(lx,7.22,z+.24);
+        slot.halo.position.set(lx,y+7.22,z+.24);
         slot.halo.material.color.copy(slot.color);
-        slot.halo.scale.setScalar(8+9*haze);
+        slot.halo.scale.setScalar(6+10*haze);
         slot.halo.material.opacity=.76;
       }
       pole.instanceMatrix.needsUpdate=bulb.instanceMatrix.needsUpdate=bulb.instanceColor.needsUpdate=true;
@@ -157,9 +186,11 @@ export function lighting(T,scene,road) {
     let near=0
     for(const slot of slots)if(slot.on)near=Math.max(near,1-T.MathUtils.smoothstep(Math.abs(slot.halo.position.z+s.d),25,85))
     const dark=s.dark=1-near
-    moon.intensity=.07+.12*(s.moon??0)*(.5+.5*dark)
-    sky.intensity=ambient*(1+.75*dark)
-    for(const beam of beams)beam.intensity=(highBeam?52:20)*(1+.9*dark)
+    adaptation??=dark
+    adaptation+=(dark-adaptation)*(1-Math.exp(-dt*(dark>adaptation?.65:3)))
+    moon.intensity=.032+.085*(s.moon??0)*(.5+.5*adaptation)
+    sky.intensity=ambient*(1+.42*adaptation)
+    for(const beam of beams)beam.intensity=(highBeam?68:38)*(1+.6*adaptation)
     const pumps=scene.userData.pumps,stop=scene.userData.stopLamp
     for(let i=0;i<2;i++){
       const light=local[i],base=pumps||(!i&&stop)
@@ -190,7 +221,7 @@ export function lighting(T,scene,road) {
       lamp.across=offset*Math.cos(s.yaw)-along*dx
       lamp.ahead=offset*dx+along*Math.cos(s.yaw)
       lamp.warm=slot.color.r>slot.color.b
-      const height=slot.halo.position.y-1.26
+      const height=slot.halo.position.y-baseY-1.26
       const distance2=offset*offset+along*along+height*height
       const fade=1-T.MathUtils.smoothstep(distance2,68,280)
       lamp.strength=slot.power*fade*height*height/distance2
@@ -206,10 +237,10 @@ export function lighting(T,scene,road) {
     for(let n=0;n<2;n++){
       const slot=slots[n+1],light=lights[n];
       light.position.copy(slot.halo.position);
-      light.position.y=6.9;
+      light.position.y-=.32;
       light.color.copy(slot.color);
       const ahead=(start+1+n)*spacing+10-s.d;
-      light.intensity=228*slot.power*T.MathUtils.smoothstep(ahead,-11,-6)*(1-T.MathUtils.smoothstep(ahead,38,51));
+      light.intensity=165*slot.power*T.MathUtils.smoothstep(ahead,-11,-6)*(1-T.MathUtils.smoothstep(ahead,38,51));
       const falloff=light.intensity/(228*(1+ahead*ahead/95))
       cabinLight.r+=light.color.r*falloff
       cabinLight.g+=light.color.g*falloff
@@ -238,6 +269,7 @@ export function lighting(T,scene,road) {
     s.cabinLight=cabinLight
     s.beams=beams
     s.lamps=lights
+    s.streetLamps=slots
   };
 }
 

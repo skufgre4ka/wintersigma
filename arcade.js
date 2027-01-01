@@ -9,6 +9,13 @@ export function chassis(s,i,dt,grip,rwd){
   const tension=s.handPressure=follow(s.handPressure??0,+hand,hand?19:5,dt);
   const rack=s.rack=follow(s.rack??0,steer,rwd?17:21,dt);
   const throttle=gas*(1-brake)*(1-tension);
+  s.surface=undefined
+  const tyreGrip=s.road?.grip??1
+  const rearGrip=s.road?.rear??1
+  grip*=tyreGrip
+  const wheelTorque=drive*throttle*(rwd?1:.76)
+  const spin=Math.min(1,Math.max(0,(wheelTorque-rearGrip*.86)*1.32))
+  s.wheelSpin=follow(s.wheelSpin??0,spin,8,dt)
   const thrust=rwd?5.7*(.42+.58*grip)/(1+.026*v):6.9*(.68+.32*grip);
   const drag=rwd?.28+.00115*v*v:.56+.0026*v*v;
   const braking=grip*((rwd?8.1:10)*brake+2.9*tension+(i.engineBrake??0));
@@ -20,8 +27,8 @@ export function chassis(s,i,dt,grip,rwd){
   const delta=rack*.43/(1+.012*v*v);
   const demand=v*v*Math.tan(delta)/2.42;
   const traction=(rwd?9.1:9.7)*(.25+.75*grip);
-  const front=traction*(1+.11*load);
-  const rear=traction*(1-.83*tension)*(1-(rwd?.33:.20)*throttle-.19*load-.21*lift);
+  const front=traction*(s.road?.front??1)/tyreGrip*(1+.11*load);
+  const rear=traction*rearGrip/tyreGrip*(1-.83*tension)*(1-(rwd?.33:.20)*throttle-.19*load-.21*lift);
   const frontForce=front*Math.tanh(demand/front);
   const rearForce=rear*Math.tanh(demand/rear);
   const lateral=.54*frontForce+.46*rearForce;
@@ -42,7 +49,7 @@ export function chassis(s,i,dt,grip,rwd){
   s.slip=target+(error+spring)*decay;
   s.yaw=course+s.slip;
   const scrub=(rwd?3:2)*s.slip*s.slip;
-  s.v=Math.max(0,Math.min(50,v+dt*(drive*throttle*thrust-braking-drag-scrub)));
+  s.v=Math.max(0,Math.min(50,v+dt*(drive*throttle*thrust*(1-.42*s.wheelSpin)-braking-drag-scrub)));
 }
 
 export function step(s,i,dt,grip=1){

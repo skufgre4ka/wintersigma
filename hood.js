@@ -48,7 +48,7 @@ export function hood(T,scene){
       bay.rotation.x=-Math.PI/2;bay.position.set(0,.72,-1.2);
       body.add(bay);
     },
-    // The dashboard is a flat picture that sways over the view. The bonnet
+    // The cabin sways on the suspension over the road. The bonnet
     // repeats its exact shift and tilt on the screen, so the two never part.
     // The driver sits left of the centreline. The camera is slightly higher than
     // a real seat, and the lift keeps the panel above the dashboard edge.

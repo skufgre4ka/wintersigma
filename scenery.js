@@ -1,9 +1,11 @@
+import {verge} from './verge.js'
+import {elevation} from './terrain.js'
 // What stands along the road besides the forest: villages, fields, bridges,
 // lakes and towns. Everything is laid out anew as the road goes by.
 import {bridge,crossing,ground,kindAt,kindOf,lakeAt,lean,lit,road,section,serviceLocation,stopSide} from './route.js'
-import {dice,workshop} from './kits.js'
+import {dice,workshop} from './kits.js?v=2'
 import {lake} from './lake.js'
-import {town} from './town.js'
+import {town} from './town.js?v=2'
 
 const names=['Сугробово','Ёлкино','Нижний Занос','Морозовка','Печкино','Большие Валенки']
 const cities=['Зимогорск','Метельск']
@@ -41,7 +43,7 @@ export function scenery(T,scene){
   const snow=0xc9d2df,frame=0xb9c4cc
   const trims=[slab(1,.03,.09,.55,0x35302d),slab(-1,.03,.09,.55,0x35302d),slab(1,.2,.27,.4,snow),slab(-1,.2,.27,.4,snow),
     ball(0,R+.17,0,.3,snow,.5).scale(1,1,1),box(0,R+.17,0,.42,.16,L+.95,snow),
-    box(1.1,R+.15,-1.2,.62,1.5,.62,0x7c4a3c),box(1.1,R+.95,-1.2,.74,.16,.74,snow),
+    box(1.1,R-.13,-1.2,.62,2.06,.62,0x7c4a3c),box(1.1,R+.95,-1.2,.74,.16,.74,snow),
     box(0,.14,0,W+.24,.3,L+.24,0x8f98a5),box(0,.32,L/2+.45,W*.9,.34,.9,snow)]
   for(const x of [-2.05,0,2.05])for(const [w,h,y,color] of [[1.12,.12,2.2,frame],[1.12,.12,1.02,frame],[1.24,.1,.95,snow]])trims.push(box(x,y,L/2+.05,w,h,.12,color))
   for(const x of [-2.05,0,2.05])for(const e of [-.53,.53])trims.push(box(x+e,1.6,L/2+.05,.13,1.24,.12,frame))
@@ -55,8 +57,32 @@ export function scenery(T,scene){
     g.fillStyle='#4a3826';g.fillRect(60,0,8,128);g.fillRect(0,44,128,7);g.fillRect(28,100,20,28)
     g.beginPath();g.arc(38,94,15,0,7);g.fill()
   })
-  const panes=kit(merge([-2.05,0,2.05].map(x=>plain(new T.PlaneGeometry(.95,1.1).translate(x,1.6,L/2+.04)))),new T.MeshBasicMaterial({map:glassMap}),40)
+  // Keep the kitchen lit over the pool of light on the snow. The side
+  // rooms follow the house's position, not its slot in the recycled kit.
+  const windows=new T.MeshBasicMaterial({map:glassMap})
+  windows.onBeforeCompile=shader=>{
+    shader.uniforms.nightTime=shop.clock
+    shader.vertexShader='uniform float nightTime;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      if(abs(position.x)>1. && instanceColor.r>.1){
+        float room=fract(dot(instanceMatrix[3].xz,vec2(.3141,.0713))+.29*sign(position.x));
+        float t=fract(room+nightTime/(38.+31.*room));
+        float lamp=smoothstep(.0,.012,t)*(1.-smoothstep(.68,.692,t));
+        vColor.rgb*=mix(vec3(.015,.028,.065),vec3(1.),lamp);
+      }
+    `)
+  }
+  const panes=kit(merge([-2.05,0,2.05].map(x=>plain(new T.PlaneGeometry(.95,1.1).translate(x,1.6,L/2+.04)))),windows,40)
 
+  // A weathered double door under a low corrugated roof.
+  const shed=[box(0,1.18,0,3.8,2.36,5.5,0x776a5d),box(0,2.44,0,4,.2,5.84,0x444849),
+    box(0,2.64,0,4.08,.24,5.89,snow),box(0,1.1,2.77,3.31,2.2,.09,0x24252a)]
+  for(const s of [-1,1]){
+    shed.push(box(s*.815,1.1,2.84,1.6,2.14,.08,0x596861),box(s*.12,1.13,2.92,.1,.22,.07,0x2d2926))
+    for(const y of [.37,1.87])shed.push(box(s*1.52,y,2.91,.37,.09,.04,0x292a2b))
+    for(let i=0;i<6;i++)shed.push(box(s*(.19+.23*i),1.1,2.89,.035,2.1,.035,0x45534b))
+  }
+  const garages=kit(merge(shed),solid,24)
   const pickets=[box(0,.45,0,2.5,.07,.05,0x5f564e),box(0,.95,0,2.5,.07,.05,0x5f564e),box(-1.22,.6,-.05,.11,1.3,.11,0x4a423c)]
   for(let i=0;i<9;i++)pickets.push(box(-1.1+i*.275,.62+.03*Math.sin(i*5),.04,.13,1.08+.06*Math.sin(i*7),.025,i%4?0x7d7268:0x6a6058),box(-1.1+i*.275,1.2,.03,.14,.07,.09,snow))
   const fences=kit(merge(pickets),solid,150)
@@ -107,7 +133,7 @@ export function scenery(T,scene){
     face.position.set(0,2.15,.05);group.add(face)
     const back=new T.Mesh(backing,stake);back.position.set(0,2.15,.02);group.add(back)
     for(const e of [-.8,.8]){const m=new T.Mesh(leg,stake);m.position.set(e,1.15,0);group.add(m)}
-    group.position.set(x,0,z);group.rotation.y=yaw;boards.add(group)
+    group.position.set(x,elevation(-z),z);group.rotation.y=yaw;boards.add(group)
   }
 
   const clearOf=(d,side,room)=>{
@@ -124,7 +150,7 @@ export function scenery(T,scene){
     panes.put(x,y,z,yaw,awake?[0xffffff,0xffe2b8,0xdfe8ff][Math.floor(r()*3)]:0x141519,size,size,size)
     return awake
   }
-  const lakes=lake(T,scene,shop,cottage),towns=town(T,scene,shop,boards,clearOf)
+  const lakes=lake(T,scene,shop,cottage),towns=town(T,scene,shop,boards,clearOf),verges=verge(T,shop)
 
   function house(k,side){
     const r=dice(k,side+5),d=k*21+r()*7,x=17+r()*7,yaw=lean(d)-side*Math.PI/2+(r()-.5)*.24
@@ -134,6 +160,10 @@ export function scenery(T,scene){
     }
     const [hx,hz]=at(x,0),size=.92+.2*r()
     const awake=cottage(hx,0,hz,yaw,r,size)
+    if(dice(k,side+911)()<.48){
+      const [xg,zg]=at(x-.5,-7.2)
+      garages.put(xg,0,zg,yaw,k%2?0xa9bbc0:0xe9d4bb)
+    }
     if(awake){
       const [gx,gz]=at(x-L/2*size-2.6,0);glows.put(gx,.13,gz,yaw,0xffa850)
       const c=Math.cos(yaw)*size,s=Math.sin(yaw)*size
@@ -147,7 +177,7 @@ export function scenery(T,scene){
     const from=d-behind,to=d+ahead
     shop.begin()
     boards.clear()
-    lakes(from,to);towns(from,to)
+    lakes(from,to);towns(from,to);verges(from,to)
     const each=(step,run)=>{for(let k=Math.ceil(from/step);k*step<to;k++)run(k,k*step)}
     each(21,k=>{house(k,1);house(k,-1)})
     each(2.5,(k,e)=>{
@@ -176,7 +206,17 @@ export function scenery(T,scene){
         const px=road(e)+line*15,nx=road(next)+line*15,yaw=Math.atan2(nx-px,-37)
         poles.put(px,0,-e,yaw)
         if(next>=end||bridge(next)<30)continue
-        for(const w of [-1,0,1])wire(px+w*Math.cos(yaw),8.05,-e-w*Math.sin(yaw),nx+w*Math.cos(yaw),8.05,-next-w*Math.sin(yaw))
+        for(const w of [-1,0,1]){
+          const ax=px+w*Math.cos(yaw),az=-e-w*Math.sin(yaw)
+          let last=[ax,8.05,az]
+          for(let j=1;j<=6;j++){
+            const t=j/6,z=az-37*t
+            // The wire sags between the two insulators, independent of the hill.
+            const y=8.05-3.6*t*(1-t)+elevation(-az)*(1-t)+elevation(37-az)*t-elevation(-z)
+            const point=[ax+(nx-px)*t,y,z]
+            wire(...last,...point);last=point
+          }
+        }
       }
       for(let i=0;i<4;i++){
         const at=start+40+r()*(section-110),away=17+r()*9

@@ -41,6 +41,33 @@ export function town(T,scene,shop,boards,clearOf){
   const day=flats(false),night=flats(true)
   for(const map of [day,night])map.wrapS=map.wrapT=T.RepeatWrapping
   const flatMaterial=new T.MeshLambertMaterial({map:day,emissiveMap:night,emissive:0xffffff,emissiveIntensity:.8})
+  // Both faces share an atlas. Reuse its illuminated panes as a mask for
+  // occasional lights going out and the changing blue glow of a TV.
+  flatMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.nightTime=shop.clock
+    shader.vertexShader='varying float building;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      building=fract(dot(instanceMatrix[3].xz,vec2(.3141,.0713))+.23*sign(position.z));
+    `)
+    shader.fragmentShader='varying float building; uniform float nightTime;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      #include <emissivemap_fragment>
+      if(max(totalEmissiveRadiance.r,totalEmissiveRadiance.b)>.04){
+        vec2 cell=floor(vEmissiveMapUv*10.);
+        float room=fract(building+dot(cell,vec2(.382,.733)));
+        float phase=fract(room*17.31);
+        if(room<.32){
+          float t=fract(phase+nightTime/(44.+80.*room));
+          float lamp=smoothstep(.0,.008,t)*(1.-smoothstep(.62,.628,t));
+          totalEmissiveRadiance*=mix(.012,1.,lamp);
+          diffuseColor.rgb*=mix(.085,1.,lamp);
+        }else if(room>.88){
+          float t=nightTime+phase*93.;
+          float tv=.48+.13*sin(t*2.7)+.09*sin(t*5.1);
+          totalEmissiveRadiance=vec3(.39,.66,1.)*tv*max(totalEmissiveRadiance.r,totalEmissiveRadiance.b);
+        }
+      }
+    `)
+  }
   function facade(width,height,z,columns,floors,shift){
     const geo=new T.PlaneGeometry(width,height).translate(0,height/2+.7,Math.abs(z)),uv=geo.attributes.uv
     if(z<0)geo.rotateY(Math.PI)

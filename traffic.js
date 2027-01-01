@@ -1,10 +1,11 @@
-import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=4';
+import {elevation,grade} from './terrain.js'
+import {rounded,winterSky,coachwork,wheels,fenders} from './car.js?v=6';
 import {winterCoat} from './coat.js';
-import {ribbons} from './marks.js?v=4';
-import {plume} from './plume.js';
+import {ribbons} from './marks.js?v=6';
+import {plume} from './plume.js?v=6';
 import {roofTree} from './fir.js';
 import {touch,strike,coast} from './crash.js';
-import {debris} from './debris.js';
+import {debris} from './debris.js?v=2';
 import {bridge,ground,railed,serviceSide} from './route.js';
 // Bulbs differ from car to car: tired, ordinary and cold white ones.
 const bulbs=[[0xffc27a,.74],[0xffe2b4,1],[0xffe8c4,1],[0xdfe9ff,1.12]];
@@ -325,13 +326,15 @@ export function traffic(T,scene,road){
       headlight.color.copy(tint);bulb=power;
       const yaw=lit.g.rotation.y,sin=Math.sin(yaw),cos=Math.cos(yaw),{x,z}=lit.g.position;
       const reach=17+16*high;
-      headlight.position.set(x+2.3*sin,.72,z+2.3*cos);
-      headlight.target.position.set(x+reach*sin,-.35,z+reach*cos);
+      const height=elevation(-z),slope=grade(-z)*cos;
+      headlight.position.set(x+2.3*sin,height+.72-2.3*slope,z+2.3*cos);
+      headlight.target.position.set(x+reach*sin,height-.35-reach*slope,z+reach*cos);
       // The painted pool of light gives way to the real one.
       lit.g.userData.headlights.pool.opacity*=1-.75*level;
     }
     headlight.intensity=(34+14*high)*level*bulb;
     headlight.userData.glow=.95*level*bulb;
+    headlight.userData.lenses=lit?.g.userData.lamps;
     s.oncoming=headlight;
   }
 
@@ -589,7 +592,7 @@ export function traffic(T,scene,road){
       return;
     }
     f.vy-=9.8*dt;p.x+=f.vx*dt;p.z-=f.vd*dt;p.y+=f.vy*dt;tree.rotation.y+=f.spin*dt;
-    const floor=ground(f.d,p.x-road(f.d))-.02;
+    const floor=elevation(-p.z)+ground(f.d,p.x-road(f.d))-.02;
     const down=p.y<=floor;
     if(down){p.y=floor;if(f.vy<-1.5)dust.burst(fleet[0],p.x,.2,f.d,f.vx,f.vd,9,1.6);f.vy=Math.max(0,-f.vy*.22)}
     const level=Math.exp(-dt*(down?14:1.5));
@@ -740,7 +743,8 @@ export function traffic(T,scene,road){
       }
       a.lastLane=a.lane;
       const rise=serviceSide(a.d)===Math.sign(a.lane)||bridge(a.d)<24||railed(a.d,Math.sign(a.lane))?0:.3*T.MathUtils.smoothstep(Math.abs(a.lane),5,6.4);
-      a.g.position.set(road(a.d)+a.lane,rise,-a.d);
+      a.g.position.set(road(a.d)+a.lane,rise+elevation(a.d),-a.d);
+      a.g.rotation.x=Math.atan(grade(a.d));
       a.g.rotation.y=Math.PI-a.heading;
       lean(a,dt,a.pull);
       const {track,axle}=a.g.userData,yaw=a.g.rotation.y,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);

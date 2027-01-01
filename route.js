@@ -109,7 +109,11 @@ export function ground(d,x,service=serviceSide(d)||stopSide(d)){
   const snow=edge*(ridge*height+.055*Math.sin(t*1.3+x*2)+.04*Math.sin(t*2.7-x*4)+.04);
   if(span>36){
     const lake=lakeAt(d)
-    if(!lake||lake.side!==Math.sign(x)||!lake.depth)return snow
+    if(!lake||lake.side!==Math.sign(x)||!lake.depth){
+      // A ploughed ditch beyond the bank, shallower where the ground levels out.
+      const ditch=smooth(a,7,8.5)*(1-smooth(a,8.5,11))
+      return snow-ditch*(.28+.11*Math.cos(d*.21))*smooth(span,36,49)
+    }
     // A low bank keeps the view open, then the shore slopes under the ice.
     const near=smooth(a,8,18+2.2*Math.sin(d/23)),far=smooth(a,92,130)
     return snow*(1-.72*lake.depth)-lake.depth*(2.7*near-4.4*far)

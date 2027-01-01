@@ -1,6 +1,8 @@
+import {strip,sample} from './snowpack.js'
+import {elevation} from './terrain.js'
 import {GLTFLoader} from './GLTFLoader.js'
-import {bridge,ground,period,railed,serviceLocation,serviceSide,stations,stopAt,stopSide} from './route.js'
-import {scenery as countryside} from './scenery.js'
+import {bridge,ground,period,railed,serviceLocation,stations,stopAt,stopSide} from './route.js'
+import {scenery as countryside} from './scenery.js?v=3'
 
 function roadside(T,scene,road){
   const loader=new GLTFLoader()
@@ -94,7 +96,7 @@ function roadside(T,scene,road){
   function put(template,d,offset,yaw){
     if(!template)return
     const object=template.clone()
-    object.position.set(road(d)+offset,0,-d)
+    object.position.set(road(d)+offset,elevation(d),-d)
     object.rotation.y=yaw
     nearby.add(object);return object
   }
@@ -179,7 +181,7 @@ function winterMap(T){
     }
     for(let i=0;i<n;i++){
       const x=i/64-8,k=j*n+i,noise=field[k],grain=rand();
-      let v=237+noise*.62+grain*21;
+      let v=237+noise*.62+grain*21,polish=0;
       if(Math.abs(x)<6){
         const edge=Math.min(1,(6-Math.abs(x))*1.45);
         v+=edge*(noise*.46-15+grain*15);
@@ -187,16 +189,29 @@ function winterMap(T){
           const dx=Math.abs(x-axis+noise*.002+grain*.021);
           if(dx>.55)continue;
           const rut=Math.max(0,1-dx/.49),tire=Math.max(0,1-Math.max(0,dx-.074)/.068);
+          polish=Math.max(polish,weight*(.58*rut+.42*tire));
           v+=weight*((-33+noise*.63)*rut+(-28+grain*24+noise*.57)*tire+
             17*Math.max(0,1-Math.abs(dx-.166)/.047));
         }
       }
       v=Math.max(77,Math.min(251,v));
-      data[k*4]=v;data[k*4+1]=v+1;data[k*4+2]=v+4;data[k*4+3]=255;
+      // One filtered lookup for linear albedo, surface slopes and wheel polish.
+      // The height field excludes grain so individual crystals don't shimmer.
+      data[k*4]=255*((v/255+.055)/1.055)**2.4;
+      data[k*4+3]=255*Math.min(1,polish*(1.12+noise*.018));
+    }
+  }
+  for(let j=0;j<n;j++){
+    const prev=((j+n-1)%n)*n,next=((j+1)%n)*n;
+    for(let i=0;i<n;i++){
+      const k=j*n+i,l=Math.max(k-1,j*n),r=Math.min(k+1,j*n+n-1);
+      const across=field[l]-field[r]+.19*(data[r*4+3]-data[l*4+3]);
+      const along=field[next+i]-field[prev+i];
+      data[k*4+1]=Math.min(255,Math.max(0,128+across*4));
+      data[k*4+2]=Math.min(255,Math.max(0,128+along*4));
     }
   }
   const map=new T.DataTexture(data,n,n);
-  map.colorSpace=T.SRGBColorSpace;
   map.wrapT=T.RepeatWrapping;
   map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
   map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true;
@@ -205,14 +220,94 @@ function winterMap(T){
 
 export function track(T,scene,road){
   const scenery=roadside(T,scene,road)
-  const mat=new T.MeshLambertMaterial({color:0xdedbeb,map:winterMap(T),vertexColors:true});
+  const mat=new T.MeshPhongMaterial({color:0xe6e9f1,map:winterMap(T),vertexColors:true,
+    specular:0x444955,shininess:54});
+  const surface={value:new T.Vector2()}
+  const spindrift={value:new T.Vector2()}
+  const headlights={value:new T.Vector3()}
   // Evaluate the silhouette on the snow mesh itself, including sloping banks.
   const posts=scene.userData.signProjections=Array.from({length:3},()=>new T.Vector4(0,0,0,0))
   mat.onBeforeCompile=shader=>{
     shader.uniforms.signPosts={value:posts}
-    shader.vertexShader='varying vec2 snowXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n snowXZ=position.xz;')
-    shader.fragmentShader='varying vec2 snowXZ;uniform vec4 signPosts[3];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.uniforms.roadSurface=surface
+    shader.uniforms.spindrift=spindrift
+    shader.uniforms.meeting=headlights
+    shader.vertexShader='attribute vec3 snowPack;varying vec3 deposit;varying vec2 snowXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n snowXZ=position.xz;deposit=snowPack;')
+    shader.fragmentShader='varying vec3 deposit;uniform vec2 spindrift;uniform vec3 meeting;varying vec2 snowXZ;uniform vec4 signPosts[3];uniform vec2 roadSurface;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        // Move wheel tracks slightly between repetitions of the 24 m strip.
+        float offset=abs(vMapUv.x-.5)*16.;
+        float lane=1.-smoothstep(3.65,5.25,offset);
+        vec2 st=vMapUv;
+        st.x+=lane*(.011*sin(snowXZ.y*.15)+.007*sin(snowXZ.y*.39));
+        vec4 packSnow=texture2D(map,st);
+        float slush=roadSurface.y*lane;
+        float glaze=smoothstep(.04,.95,deposit.x+.19*(packSnow.r-.61));
+        float ice=max(roadSurface.x*lane,glaze*(1.-roadSurface.y));
+        float drift=deposit.y*(.72+.35*packSnow.r);
+        float salt=deposit.z*(.6+.4*packSnow.a);
+        // Low streamers track the integral of the same wind that pushes the car.
+        float veil=0.;
+        if(spindrift.y>.01 && lane>0.){
+          vec2 pos=vec2((snowXZ.x-spindrift.x)*.052,snowXZ.y*.15);
+          float strands=texture2D(map,vec2(fract(pos.x),pos.y+.09*sin(pos.x*8.))).r;
+          veil=spindrift.y*lane*smoothstep(.75,1.,strands)*(.18+.82*drift);
+        }
+        float ruts=packSnow.a;
+        float pools=slush*(1.-smoothstep(.28,.8,packSnow.r));
+        float wet=clamp(.035+.48*ruts+.84*ice+.46*pools,0.,1.)*(1.-.7*drift);
+        diffuseColor.rgb*=packSnow.r*mix(vec3(1.),vec3(.35,.47,.61),ice);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.46,.39),slush*.38+pools*.62);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.7,.57,.46),salt);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.89,.95),min(.96,drift*.86+veil*.7));
+      `)
+      .replace('#include <specularmap_fragment>','float specularStrength=wet;')
+      .replace('#include <normal_fragment_maps>',`
+        vec2 slope=(packSnow.gb-128./255.)*(.19+.13*slush-.14*ice);
+        normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
+      `)
+      .replace('#include <opaque_fragment>',`
+      // Grazing reflections of the sky on ice and meltwater between ridges.
+      float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      outgoingLight+=vec3(.031,.048,.083)*grazing*grazing*wet*(ice+.36*pools+.13*ruts);
+      // One candidate crystal per patch, fixed in world space. A facet
+      // glints only when the eye passes through its narrow reflection.
+      vec2 patchUV=snowXZ*11.;
+      vec2 du=dFdx(patchUV),dv=dFdy(patchUV);
+      float light=max(outgoingLight.r,outgoingLight.b);
+      float powder=(1.-.91*wet)*(1.-.75*ruts*lane)*(1.-.8*slush);
+      float sparkle=powder*smoothstep(.018,.19,light)*(1.-smoothstep(8.,23.,vViewPosition.z));
+      if(sparkle>.025){
+        vec3 seed=fract(floor(patchUV).xyx*vec3(.1031,.1030,.0973));
+        seed+=dot(seed,seed.yzx+33.33);
+        seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+        vec2 delta=fract(patchUV)-(.19+.62*seed.xy);
+        vec2 viewRay=normalize(vec3(cameraPosition.xz-snowXZ,1.35)).xy;
+        float alignment=abs(fract(seed.z+dot(viewRay,seed.xy-.5)*3.)-.5);
+        float flash=1.-smoothstep(.002,.049,alignment);
+        // Invert the projected footprint. Grazing angles should still
+        // give a pinprick, even on a steep face of a snowbank.
+        float area=abs(du.x*dv.y-du.y*dv.x);
+        vec2 pixel=vec2(dot(delta,vec2(dv.y,-dv.x)),dot(delta,vec2(-du.y,du.x)))/max(.00001,area);
+        float point=(1.-smoothstep(.06,1.1,dot(pixel,pixel)))*(1.-smoothstep(.055,.34,area));
+        outgoingLight+=vec3(.64,.79,1.)*min(.75,light*2.5)*point*flash*sparkle;
+      }
+      // Two broken streaks in the polished wheel paths. Position them on
+      // the line between the actual viewer and the approaching headlamps.
+      if(meeting.z>.001 && lane>.01){
+        vec2 ray=meeting.xy-cameraPosition.xz;
+        float range=max(1.,length(ray));
+        vec2 direction=ray/range;
+        vec2 point=snowXZ-cameraPosition.xz;
+        float t=dot(point,direction)/range;
+        float across=dot(point,vec2(-direction.y,direction.x));
+        float dx=abs(across+.18*(packSnow.g-.5))-.62*t;
+        float gleam=exp(-dx*dx/(.018+.12*t*t));
+        float span=smoothstep(.15,.55,t)*(1.-smoothstep(.72,1.,t));
+        outgoingLight+=vec3(.62,.67,.76)*wet*wet*gleam*span*meeting.z
+          *(.22+.78*packSnow.r)*(.24+.76*ice+.45*pools);
+      }
       for(int i=0;i<3;i++){
         vec4 post=signPosts[i];
         vec2 delta=snowXZ-post.xy;
@@ -228,7 +323,7 @@ export function track(T,scene,road){
       }
       #include <opaque_fragment>`)
   }
-  const half=[.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,5.8,6,6.21,6.44,6.72,7.07,7.45,7.9,8.5,9.3,11,14,19,29,60,95,130];
+  const half=[.5,1,1.25,1.5,1.7,1.9,2.1,2.3,2.5,2.75,3,3.2,3.4,3.6,3.8,4,4.2,4.5,5,5.5,5.8,6,6.21,6.44,6.72,7.07,7.45,7.9,8.5,9.3,11,14,19,29,60,95,130];
   const xs=[...half.map(x=>-x).reverse(),0,...half];
   const cols=xs.length,rows=65,length=32;
   const index=[];
@@ -238,7 +333,7 @@ export function track(T,scene,road){
   }
   const slots=Array.from({length:11},()=>{
     const geo=new T.BufferGeometry();
-    for(const key of ['position','color','uv']){
+    for(const key of ['position','color','uv','snowPack']){
       const stride=key==='uv'?2:3;
       geo.setAttribute(key,new T.BufferAttribute(new Float32Array(rows*cols*stride),stride));
     }
@@ -246,14 +341,19 @@ export function track(T,scene,road){
     const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;scene.add(mesh);
     return {geo};
   });
-  function fill(slot,k){
-    const geo=slot.geo,{position,color,uv}=geo.attributes;
+  function fill(slot,k,banks){
+    const geo=slot.geo,{position,color,uv,snowPack}=geo.attributes;
+    const point={};
     for(let r=0;r<rows;r++){
       const d=k*length+r*.5,center=road(d);
-      const service=serviceSide(d)||stopSide(d)
+      const row=strip(d),service=row.side,height=elevation(d)
       for(let c=0;c<cols;c++){
         const x=xs[c],a=Math.abs(x),p=r*cols+c;
-        const y=ground(d,x,service);
+        const shape=a<5.5?sample(row,x,point):null;
+        let y=ground(d,x,service)+(shape?.height??0);
+        const cut=a>=5.5&&a<7.9?banks.depth(d,x):0
+        if(cut)y=banks.deform(x,y,cut)
+        snowPack.setXYZ(p,shape?.ice??0,shape?.ridge??0,shape?.dirt??0);
         let shade=1;
         if(!service&&a>3.65&&a<=5.5)shade+=(a-3.65)/1.85*.14
         if(a>5.5&&Math.sign(x)!==service){
@@ -262,24 +362,31 @@ export function track(T,scene,road){
           shade=1-edge*(.025+.085*Math.sin(t*.72+x*2)+.05*Math.cos(t*2.5-x*4)+.27*Math.min(1,Math.max(0,(a-7)/3)));
         }
         if(y<-.2)shade*=Math.max(.5,1+y*.11)
-        position.setXYZ(p,center+x,y,-d);
-        color.setXYZ(p,shade,shade,shade);
+        position.setXYZ(p,center+x,height+y,-d);
+        color.setXYZ(p,shade*(1-.15*cut),shade*(1-.09*cut),shade);
         uv.setXY(p,.5+Math.sign(x)*Math.min(a,7.98)/16,d/24);
       }
     }
-    position.needsUpdate=color.needsUpdate=uv.needsUpdate=true;
+    position.needsUpdate=color.needsUpdate=uv.needsUpdate=snowPack.needsUpdate=true;
     geo.computeVertexNormals();
     slot.k=k;
   }
   let prev;
-  return s=>{
+  return (s,cover,banks)=>{
+    const lamp=s.oncoming
+    const facing=lamp&&lamp.position.z < -s.d ? lamp.intensity/48 : 0
+    if(facing)headlights.value.set(lamp.position.x,lamp.position.z,facing)
+    else headlights.value.z=0
+    spindrift.value.set(s.windTravel??0,s.spindrift??0)
+    surface.value.set(cover==='ice'?1:0,cover==='slush'?1:0)
     scenery(s.d,s)
     const start=Math.floor((s.d-42)/length);
-    if(start===prev)return;
+    if(start===prev&&!banks.dirty.size)return;
     for(let k=start;k<start+slots.length;k++){
       const slot=slots[(k%slots.length+slots.length)%slots.length];
-      if(slot.k!==k)fill(slot,k);
+      if(slot.k!==k||banks.dirty.has(k))fill(slot,k,banks);
     }
+    banks.dirty.clear()
     prev=start;
   };
 }
